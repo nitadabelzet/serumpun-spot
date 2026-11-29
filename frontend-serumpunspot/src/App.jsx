@@ -2,26 +2,29 @@ import { useEffect, useMemo, useState } from 'react';
 import { MapContainer, Marker, Polygon, Popup, TileLayer, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import {
-  ArrowDownUp, ArrowRight, BadgeCheck, CalendarDays, Check, ChevronDown, CircleHelp,
-  Clock3, Copy, Filter, GitCompare, LocateFixed, LockKeyhole, MapPin, Menu, Plus,
-  Search, ShieldCheck, Sparkles, Star, Users, Wifi, X
+  ArrowDownUp, ArrowRight, BadgeCheck, BadgePercent, BarChart3, BookOpen, Briefcase,
+  Building, Building2, CalendarCheck, CalendarDays, Check, ChevronDown, CircleDot,
+  CircleHelp, Clock3, Compass, Copy, Dumbbell, Filter, Gem, GitCompare,
+  GraduationCap, Handshake, Home, LayoutDashboard, LocateFixed, LockKeyhole, Map,
+  MapPin, Menu, Mic, Pencil, Plus, RotateCw, Search, Shield, ShieldCheck, Sparkles,
+  Star, Store, Tags, Ticket, Trophy, Utensils, UserRound, Users, Volume2, Wifi, X
 } from 'lucide-react';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
 const FALLBACK_CENTER = [-2.095, 106.11];
 const categories = [
-  { id: 1, title: 'Futsal', icon: '⚽', full: 'Lapangan Futsal' },
-  { id: 2, title: 'Bola voli', icon: '🏐', full: 'Lapangan Bola Voli' },
-  { id: 3, title: 'Badminton', icon: '🏸', full: 'Lapangan Badminton' },
-  { id: 4, title: 'Kerja kelompok', icon: '📚', full: 'Tempat Kerja Kelompok' },
-  { id: 5, title: 'Ruang rapat', icon: '💼', full: 'Ruangan Rapat' },
-  { id: 6, title: 'Event kampus', icon: '🎤', full: 'Gedung Event Kampus' },
-  { id: 7, title: 'Hidden gem', icon: '💎', full: 'Hidden Gem' }
+  { id: 1, title: 'Futsal', Icon: Dumbbell, full: 'Lapangan Futsal' },
+  { id: 2, title: 'Bola voli', Icon: CircleDot, full: 'Lapangan Bola Voli' },
+  { id: 3, title: 'Badminton', Icon: Trophy, full: 'Lapangan Badminton' },
+  { id: 4, title: 'Kerja kelompok', Icon: BookOpen, full: 'Tempat Kerja Kelompok' },
+  { id: 5, title: 'Ruang rapat', Icon: Briefcase, full: 'Ruangan Rapat' },
+  { id: 6, title: 'Event kampus', Icon: Mic, full: 'Gedung Event Kampus' },
+  { id: 7, title: 'Hidden gem', Icon: Gem, full: 'Hidden Gem' }
 ];
 const promoCards = [
-  { icon: '🎓', title: 'Diskon 25% khusus KTM', subtitle: 'Waktunya produktif bareng teman', code: 'KTMHEMAT', tone: 'sky' },
-  { icon: '⚽', title: 'Patungan, makin hemat', subtitle: 'Bagi biaya lapangan tanpa ribet', code: 'MAINBARENG', tone: 'violet' },
-  { icon: '🎉', title: 'Event makin berkesan', subtitle: 'Paket katering & sound system', code: 'EVENTBABEL', tone: 'orange' }
+  { Icon: BadgePercent, title: 'Diskon 25% khusus KTM', subtitle: 'Waktunya produktif bareng teman', code: 'KTMHEMAT', tone: 'sky' },
+  { Icon: Users, title: 'Patungan, makin hemat', subtitle: 'Bagi biaya lapangan tanpa ribet', code: 'MAINBARENG', tone: 'violet' },
+  { Icon: CalendarCheck, title: 'Event makin berkesan', subtitle: 'Paket katering & sound system', code: 'EVENTBABEL', tone: 'orange' }
 ];
 function localDateString(date = new Date()) {
   const offset = date.getTimezoneOffset() * 60000;
@@ -142,7 +145,7 @@ function App() {
 
   async function loadAdmin() {
     try {
-      const [summary, rows] = await Promise.all([request('/admin/summary'), request('/bookings')]);
+      const [summary, rows] = await Promise.all([request('/admin/summary'), request('/admin/bookings')]);
       setAdminSummary(summary);
       setBookingRows(rows);
     } catch (loadError) { setError(loadError.message); }
@@ -158,20 +161,42 @@ function App() {
     catch (loadError) { setError(loadError.message); }
   }
 
+  function acceptLogin(logged) {
+    setUser(logged);
+    localStorage.setItem('serumpunspot-user', JSON.stringify(logged));
+    setLoginOpen(false);
+    setNotice(`Berhasil masuk sebagai ${logged.name}.`);
+    setBookingType('reguler');
+    if (pendingSpot) {
+      setBookingSpot(pendingSpot);
+      setPendingSpot(null);
+    }
+  }
+
+  async function credentialLogin(credentials) {
+    try {
+      const logged = await request('/auth/login', { method: 'POST', body: JSON.stringify(credentials) });
+      acceptLogin(logged);
+      if (page === 'bookings') await loadBookings();
+      if (page === 'splits') await loadSplits();
+      return logged;
+    } catch (loginError) { setError(loginError.message); throw loginError; }
+  }
+
+  async function registerCustomer(details) {
+    try {
+      const logged = await request('/auth/register', { method: 'POST', body: JSON.stringify(details) });
+      acceptLogin(logged);
+      return logged;
+    } catch (registerError) { setError(registerError.message); throw registerError; }
+  }
+
   async function demoLogin(role) {
     try {
       const logged = await request('/demo-login', { method: 'POST', body: JSON.stringify({ role }) });
-      setUser(logged);
-      localStorage.setItem('serumpunspot-user', JSON.stringify(logged));
-      setLoginOpen(false);
-      setNotice(`Berhasil masuk sebagai ${logged.name}.`);
-      setBookingType('reguler');
+      acceptLogin(logged);
       if (page === 'bookings') await loadBookings();
       if (page === 'splits') await loadSplits();
-      if (pendingSpot) {
-        setBookingSpot(pendingSpot);
-        setPendingSpot(null);
-      }
     } catch (loginError) { setError(loginError.message); }
   }
 
@@ -191,13 +216,34 @@ function App() {
     }
     if (priceRange) params.set('priceRange', priceRange);
     if (capacityFilter) params.set('capacity', capacityFilter);
-    if (facilityFilters.length) params.set('facilities', facilityFilters.join(','));
+    const activeFacilities = overrides.facilities === undefined ? facilityFilters : overrides.facilities;
+    if (activeFacilities.length) params.set('facilities', activeFacilities.join(','));
     if (sortOrder !== 'recommended') params.set('sort', sortOrder);
     try {
       const result = await request(`/spots?${params.toString()}`);
       setSpots(result);
       setError('');
     } catch (loadError) { setError(loadError.message); }
+  }
+
+  async function updateAdminBooking(bookingId, status) {
+    let adminNote = '';
+    if (status === 'dibatalkan') {
+      if (!window.confirm('Batalkan booking pelanggan ini? Jadwalnya akan kembali tersedia.')) return;
+      adminNote = window.prompt('Masukkan alasan pembatalan untuk pelanggan:')?.trim() || '';
+      if (!adminNote) {
+        setNotice('Pembatalan dibatalkan karena alasan wajib diisi.');
+        return;
+      }
+    }
+    try {
+      await request(`/admin/bookings/${bookingId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, admin_note: adminNote })
+      });
+      setNotice(status === 'terkonfirmasi' ? 'Booking berhasil dikonfirmasi.' : 'Booking dibatalkan dan jadwal dibuka kembali.');
+      await Promise.all([loadAdmin(), loadCore(), loadSplits()]);
+    } catch (statusError) { setError(statusError.message); }
   }
 
   function toggleCompare(spotId) {
@@ -424,7 +470,7 @@ function App() {
           <button onClick={() => navigate('partner')}><Plus size={16} /> Jadi mitra</button>
         </nav>
         <div className="nav-actions">
-          {user?.role === 'mahasiswa' && <span className="points-pill">🎓 {user.points} poin</span>}
+          {user?.role === 'mahasiswa' && <span className="points-pill"><GraduationCap size={15} /> {user.points} poin</span>}
           {user && <button className="avatar-button" onClick={() => navigate(user.role === 'admin' || user.role === 'mitra' ? 'admin' : 'bookings')}>{user.name.split(' ')[0]}</button>}
           <button className="login-button" onClick={() => user ? (localStorage.removeItem('serumpunspot-user'), setUser(null), setNotice('Anda telah keluar.')) : setLoginOpen(true)}>{user ? 'Keluar' : 'Masuk / Daftar'}</button>
         </div>
@@ -466,7 +512,7 @@ function App() {
         onCreate={createSpot} onUpdateSpot={updateSpot} onUpdateCategory={updateCategory}
         onCreateAd={createAd} onCreateVoucher={createVoucher} onCreateWalkin={createWalkin}
         mapPoint={mapPoint} setMapPoint={setMapPoint} reload={loadAdmin}
-        verifyPartner={verifyPartner} verifyStudent={verifyStudent}
+        verifyPartner={verifyPartner} verifyStudent={verifyStudent} onUpdateBooking={updateAdminBooking}
       />}
       {page === 'partner' && <PartnerPage onLogin={() => setLoginOpen(true)} navigate={navigate} />}
       {page !== 'splits' && compareIds.length > 0 && <div className="compare-tray">
@@ -476,7 +522,7 @@ function App() {
       </div>}
       <footer className="footer"><div className="footer-brand"><span className="brand-symbol small"><MapPin size={17} fill="white" /></span><b>serumpun<span>spot</span></b></div><span>Ruang terbaik untuk tumbuh bersama di Bangka Belitung.</span><span>© 2025 SerumpunSpot · Dibuat untuk ruang komunitas</span></footer>
 
-      {loginOpen && <LoginModal onClose={() => setLoginOpen(false)} onLogin={demoLogin} />}
+      {loginOpen && <LoginModal onClose={() => setLoginOpen(false)} onDemoLogin={demoLogin} onLogin={credentialLogin} onRegister={registerCustomer} clusters={clusters} />}
       {detailSpot && <DetailModal spot={detailSpot} ads={ads} date={bookingDate} onJoinSplit={joinSplit} onSelectTime={setBookingTime} onClose={() => setDetailSpot(null)} onBook={() => { const selected = detailSpot; setDetailSpot(null); reserve(selected); }} />}
       {bookingSpot && <BookingModal
         spot={bookingSpot} onClose={() => setBookingSpot(null)} onSubmit={confirmBooking}
@@ -500,7 +546,7 @@ function HomePage(props) {
     <section className="hero">
       <div className="hero-decor decor-one" /><div className="hero-decor decor-two" />
       <div className="hero-inner">
-        <div className="hero-copy"><span className="eyebrow"><span className="eyebrow-dot" /> BANGKA BELITUNG · #RuangKita</span>
+        <div className="hero-copy">
           <h1>Semua ruang,<br /><span>satu peta.</span></h1>
           <p>Temukan tempat untuk bergerak, berkarya, rapat, dan menjelajah. Semuanya dekat denganmu.</p>
         </div>
@@ -508,8 +554,9 @@ function HomePage(props) {
           <div className="search-tabs" role="tablist">
             {categoriesData.map((item) => {
               const known = categories.find((category) => category.id === Number(item.id));
+              const Icon = known?.Icon || MapPin;
               return <button key={item.id} className={Number(selectedCategory) === Number(item.id) ? 'search-tab selected' : 'search-tab'} onClick={() => setSelectedCategory(Number(item.id))}>
-                <span>{known?.icon || '📍'}</span>{known?.title || item.name.replace('Lapangan ', '')}
+                <span className="feature-icon-badge sky"><Icon size={17} /></span>{known?.title || item.name.replace('Lapangan ', '')}
               </button>;
             })}
           </div>
@@ -527,12 +574,18 @@ function HomePage(props) {
     <main className="content-wrap">
       <section className="campus-strip">
         <div><small>LOKASI FAVORIT</small><h2>Mulai dari klaster kampusmu</h2></div>
-        <div className="campus-chips">{clusters.slice(0, 6).map((item, index) => <button key={item.id} onClick={() => { setCampus(String(item.id)); navigate('search'); }} className={Number(campus) === Number(item.id) ? 'campus-chip active' : 'campus-chip'}><span>{['🎓', '🏫', '📐', '🌴', '🏝️', '📚'][index]}</span>{item.singkatan} <ArrowRight size={14} /></button>)}</div>
+        <div className="campus-chips">{clusters.slice(0, 6).map((item, index) => {
+          const CampusIcon = [GraduationCap, Building2, BookOpen, Building, Home, Map][index] || Building2;
+          return <button key={item.id} onClick={() => { setCampus(String(item.id)); navigate('search'); }} className={Number(campus) === Number(item.id) ? 'campus-chip active' : 'campus-chip'}><span className="feature-icon-badge aqua"><CampusIcon size={17} /></span>{item.singkatan} <ArrowRight size={14} /></button>;
+        })}</div>
       </section>
 
       <section className="section-block promo-section">
         <div className="section-heading"><div><span className="section-kicker">LEBIH UNTUNG BARENG</span><h2>Promo pilihan buat kamu</h2></div><button className="text-link" onClick={() => navigate('promos')}>Lihat semua <ArrowRight size={16} /></button></div>
-        <div className="promo-grid">{promoCards.map((promo) => <article className={`promo-card ${promo.tone}`} key={promo.code}><div className="promo-art">{promo.icon}</div><div><span className="promo-overline">SERUMPUNSPOT SPECIAL</span><h3>{promo.title}</h3><p>{promo.subtitle}</p><button className="promo-code" onClick={() => copyPromo(promo.code)}>{promo.code}<Copy size={14} /></button></div><div className="promo-spark">✦</div></article>)}</div>
+        <div className="promo-grid">{promoCards.map((promo) => {
+          const PromoIcon = promo.Icon;
+          return <article className={`promo-card ${promo.tone}`} key={promo.code}><div className="promo-art"><span className="feature-icon-badge amber"><PromoIcon size={19} /></span></div><div><span className="promo-overline">SERUMPUNSPOT SPECIAL</span><h3>{promo.title}</h3><p>{promo.subtitle}</p><button className="promo-code" onClick={() => copyPromo(promo.code)}>{promo.code}<Copy size={14} /></button></div><div className="promo-spark"><Sparkles size={16} /></div></article>;
+        })}</div>
       </section>
 
       <section className="section-block">
@@ -540,18 +593,42 @@ function HomePage(props) {
         {spots.length ? <div className="spot-grid">{spots.slice(0, 4).map((spot, index) => <SpotCard key={spot.id} spot={spot} index={index} reserve={reserve} openDetails={openDetails} selectTime={selectTime} date={bookingDate} compareIds={compareIds} toggleCompare={toggleCompare} joinSplit={joinSplit} />)}</div> : <EmptyState title="Belum ada spot untuk ditampilkan" detail="Pastikan database SerumpunSpot sudah diimpor dan API terhubung." />}
       </section>
 
-      <section className="hidden-gem-band"><div className="gem-icon">💎</div><div><span className="section-kicker">SEDIKIT DI LUAR PETA BIASA</span><h2>Temukan hidden gem lokal.</h2><p>Kedai tersembunyi, ruang kreatif, dan cerita menarik di sekitar kampus.</p></div><button className="white-cta" onClick={() => { setSelectedCategory(7); navigate('search'); }}>Jelajahi hidden gem <ArrowRight size={17} /></button><div className="gem-graphic">✳</div></section>
+      <section className="hidden-gem-band"><div className="gem-icon"><Gem size={22} /></div><div><span className="section-kicker">SEDIKIT DI LUAR PETA BIASA</span><h2>Temukan hidden gem lokal.</h2><p>Kedai tersembunyi, ruang kreatif, dan cerita menarik di sekitar kampus.</p></div><button className="white-cta" onClick={() => { setSelectedCategory(7); navigate('search'); }}>Jelajahi hidden gem <ArrowRight size={17} /></button><div className="gem-graphic"><Sparkles size={19} /></div></section>
       {!!vouchers.length && <section className="voucher-footnote"><Sparkles size={17} /><span><b>{vouchers.length} promo merchant lokal</b> menanti untuk kamu tukarkan.</span><button className="text-link" onClick={() => navigate('promos')}>Cek promonya <ArrowRight size={14} /></button></section>}
     </main>
   </>;
 }
 
-function illustrationFor(spot) {
-  const image = {
-    1: 'futsal', 2: 'voli', 3: 'badminton', 4: 'coworking',
-    5: 'meeting', 6: 'event', 7: 'hidden-gem'
-  }[Number(spot.categoryId)] || 'hidden-gem';
-  return spot.imagePath || `/illustrations/${image}.svg`;
+function photoFor(spot) {
+  const spotId = Number(spot.id);
+  if (spot.imagePath?.startsWith('/photos/')) return spot.imagePath;
+  if (Number.isInteger(spotId) && spotId > 0 && spotId <= 25) return `/photos/spot-${String(spotId).padStart(2, '0')}.jpg`;
+  return fallbackPhotoFor(spot);
+}
+
+function fallbackPhotoFor(spot) {
+  const fallbackIds = { 1: 1, 2: 2, 3: 11, 4: 14, 5: 18, 6: 20, 7: 4 };
+  const photoId = fallbackIds[Number(spot.categoryId)] || 1;
+  return `/photos/spot-${String(photoId).padStart(2, '0')}.jpg`;
+}
+
+function VenueImage({ spot, alt, className = '' }) {
+  const fallback = fallbackPhotoFor(spot);
+  return <img
+    className={className}
+    src={photoFor(spot)}
+    alt={alt || spot.name || spot.category || 'Foto tempat SerumpunSpot'}
+    loading="lazy"
+    onError={(event) => {
+      if (event.currentTarget.dataset.fallbackApplied !== 'true') {
+        event.currentTarget.dataset.fallbackApplied = 'true';
+        event.currentTarget.src = fallback;
+      } else {
+        event.currentTarget.onerror = null;
+        event.currentTarget.src = '/photos/spot-01.jpg';
+      }
+    }}
+  />;
 }
 
 function SpotCard({ spot, index = 0, reserve, openDetails, selectTime, date, compareIds = [], toggleCompare, joinSplit }) {
@@ -561,18 +638,20 @@ function SpotCard({ spot, index = 0, reserve, openDetails, selectTime, date, com
     let active = true;
     setAvailability(null);
     setAvailabilityError('');
-    request(`/spots/${spot.id}/slots?date=${date}`).then((result) => {
+    const refreshSlots = () => request(`/spots/${spot.id}/slots?date=${date}`).then((result) => {
       if (active) setAvailability(result.slots);
     }).catch((error) => {
       if (active) setAvailabilityError(error.message);
     });
-    return () => { active = false; };
+    refreshSlots();
+    const intervalId = window.setInterval(refreshSlots, 15000);
+    return () => { active = false; window.clearInterval(intervalId); };
   }, [spot.id, date]);
   const hasOpenSlot = availability?.some((slot) => ['available', 'open_split'].includes(slot.status));
   const freeSlotCount = availability?.filter((slot) => slot.status === 'available').length || 0;
   return <article className="spot-card">
     <div className={`spot-image spot-art-${index % 4}`}>
-      <img className="spot-illustration" src={illustrationFor(spot)} alt={`Ilustrasi ${spot.category}`} loading="lazy" />
+      <VenueImage spot={spot} className="spot-illustration" alt={`Foto ${spot.name}`} />
       <span className={hasOpenSlot ? 'available-pill' : 'available-pill unavailable'}><i /> {availability ? (hasOpenSlot ? `${freeSlotCount} slot tersedia` : 'Jadwal penuh') : 'Memeriksa slot'}</span>
       <button className={compareIds.includes(Number(spot.id)) ? 'compare-select selected' : 'compare-select'} aria-label="Bandingkan tempat" title="Bandingkan tempat" onClick={() => toggleCompare?.(spot.id)}><GitCompare size={15} /></button>
       <span className="image-label">{spot.category}</span>
@@ -597,7 +676,11 @@ function SearchPage({ spots, categoriesData, selectedCategory, setSelectedCatego
     ['projector', 'Proyektor'], ['night', 'Buka malam'], ['ktm', 'Promo KTM']
   ];
   function toggleFeature(value) {
-    setFacilityFilters((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
+    const next = facilityFilters.includes(value)
+      ? facilityFilters.filter((item) => item !== value)
+      : [...facilityFilters, value];
+    setFacilityFilters(next);
+    reload({ facilities: next });
   }
   return <main className="search-page">
     <div className="search-page-header"><div><div className="breadcrumb">Beranda <span>/</span> Eksplorasi</div><h1>Temukan ruang terbaikmu</h1><p>Lokasi, kegiatan, dan ruang komunitas di Bangka Belitung.</p></div><button className="outline-button" onClick={() => setMapVisible(!mapVisible)}><MapPin size={16} /> {mapVisible ? 'Sembunyikan peta' : 'Tampilkan peta'}</button></div>
@@ -608,7 +691,11 @@ function SearchPage({ spots, categoriesData, selectedCategory, setSelectedCatego
       <select aria-label="Urutkan tempat" value={sortOrder} onChange={(event) => setSortOrder(event.target.value)}><option value="recommended">Rekomendasi</option><option value="distance">Jarak terdekat</option><option value="price_asc">Harga termurah</option><option value="rating_desc">Rating tertinggi</option><option value="availability_desc">Slot tersedia terbanyak</option></select>
     </div>
     <div className="feature-filter-row">{features.map(([value, label]) => <label key={value} className={facilityFilters.includes(value) ? 'feature-filter active' : 'feature-filter'}><input type="checkbox" checked={facilityFilters.includes(value)} onChange={() => toggleFeature(value)} />{label}</label>)}</div>
-    <div className="category-pills"><button className={!selectedCategory ? 'category-pill active' : 'category-pill'} onClick={() => { setSelectedCategory(0); reload({ category: 0 }); }}>Semua kategori</button>{categoriesData.map((item) => <button key={item.id} className={Number(selectedCategory) === Number(item.id) ? 'category-pill active' : 'category-pill'} onClick={() => { const next = Number(selectedCategory) === Number(item.id) ? 0 : Number(item.id); setSelectedCategory(next); reload({ category: next }); }}>{categories.find((category) => category.id === Number(item.id))?.icon || '📍'} {categories.find((category) => category.id === Number(item.id))?.title || item.name}</button>)}</div>
+    <div className="category-pills"><button className={!selectedCategory ? 'category-pill active' : 'category-pill'} onClick={() => { setSelectedCategory(0); reload({ category: 0 }); }}>Semua kategori</button>{categoriesData.map((item) => {
+      const known = categories.find((category) => category.id === Number(item.id));
+      const CategoryIcon = known?.Icon || MapPin;
+      return <button key={item.id} className={Number(selectedCategory) === Number(item.id) ? 'category-pill active' : 'category-pill'} onClick={() => { const next = Number(selectedCategory) === Number(item.id) ? 0 : Number(item.id); setSelectedCategory(next); reload({ category: next }); }}><CategoryIcon size={15} /> {known?.title || item.name}</button>;
+    })}</div>
     <div className={`results-layout ${mapVisible ? '' : 'list-only'}`}><section className="results-list"><div className="results-count"><b>{spots.length} tempat ditemukan</b><span><ArrowDownUp size={14} /> {sortOrder === 'recommended' ? 'Rekomendasi' : 'Urutan diperbarui'}</span></div>{spots.length ? spots.map((spot, index) => <SpotCard key={spot.id} spot={spot} index={index} reserve={reserve} openDetails={openDetails} selectTime={selectTime} date={date} compareIds={compareIds} toggleCompare={toggleCompare} joinSplit={joinSplit} />) : <EmptyState title="Tidak ada tempat yang cocok" detail="Ubah kata kunci atau pilih kategori lain." />}</section>
       {mapVisible && <div className="map-panel"><MapContainer center={FALLBACK_CENTER} zoom={12} scrollWheelZoom className="leaflet-map"><TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />{regions.map((region) => <Polygon key={region.id} positions={region.geometry.coordinates[0].map(([longitude, latitude]) => [latitude, longitude])} pathOptions={{ color: '#0194F3', weight: 1, fillColor: '#0194F3', fillOpacity: 0.045, dashArray: '5 5' }}><Popup>{region.district}, {region.city}</Popup></Polygon>)}{spots.filter((spot) => Number.isFinite(spot.latitude) && Number.isFinite(spot.longitude)).map((spot) => <Marker key={spot.id} position={[spot.latitude, spot.longitude]} icon={pinIcon(spot.price)} eventHandlers={{ click: () => setActiveSpot(spot) }}><Popup><b>{spot.name}</b><br />{money(spot.price)} / jam</Popup></Marker>)}</MapContainer><div className="map-caption"><span className="map-legend" /> {spots.length} spot ditampilkan · {regions.length} batas wilayah</div>{activeSpot && <div className="map-selection"><button onClick={() => setActiveSpot(null)}><X size={15} /></button><b>{activeSpot.name}</b><span>{activeSpot.category} · {money(activeSpot.price)}/jam</span></div>}</div>}
     </div>
@@ -616,7 +703,10 @@ function SearchPage({ spots, categoriesData, selectedCategory, setSelectedCatego
 }
 
 function PromosPage({ vouchers, ads, copyPromo }) {
-  return <main className="content-wrap interior-page"><div className="page-intro"><span className="section-kicker">PROMO LOKAL BANGKA BELITUNG</span><h1>Hemat lebih banyak, <span>jelajah lebih jauh.</span></h1><p>Penawaran istimewa dari ruang dan merchant lokal pilihan.</p></div><div className="voucher-grid">{vouchers.length ? vouchers.map((voucher) => <article className="voucher-card" key={voucher.id}><div className="voucher-ticket">🎟️<small>SPOT DEAL</small></div><div className="voucher-detail"><span>{voucher.merchant}</span><h3>{voucher.title}</h3><p>{voucher.points} poin · {voucher.quota} kuota {voucher.ktmOnly ? '· Khusus KTM' : ''}</p><button onClick={() => copyPromo(`SPOT${voucher.id}HEMAT`)}>Salin kode promo <Copy size={15} /></button></div></article>) : <EmptyState title="Belum ada voucher tersedia" detail="Impor data voucher seed untuk memunculkan promo." />}</div><h2 className="subheading">Layanan lokal di sekitarmu</h2><div className="ads-grid">{ads.map((ad) => <article className="ad-card" key={ad.id}><span className="ad-icon">{ad.type === 'geo_catering' ? '🍱' : '🔊'}</span><span className="ad-type">{ad.type.replaceAll('_', ' ')}</span><h3>{ad.item}</h3><p>{ad.business}</p><b>{money(ad.price)}{ad.type === 'geo_catering' ? ' / box' : ''}</b></article>)}</div></main>;
+  return <main className="content-wrap interior-page"><div className="page-intro"><span className="section-kicker">PROMO LOKAL BANGKA BELITUNG</span><h1>Hemat lebih banyak, <span>jelajah lebih jauh.</span></h1><p>Penawaran istimewa dari ruang dan merchant lokal pilihan.</p></div><div className="voucher-grid">{vouchers.length ? vouchers.map((voucher) => <article className="voucher-card" key={voucher.id}><div className="voucher-ticket"><Ticket size={21} /><small>SPOT DEAL</small></div><div className="voucher-detail"><span>{voucher.merchant}</span><h3>{voucher.title}</h3><p>{voucher.points} poin · {voucher.quota} kuota {voucher.ktmOnly ? '· Khusus KTM' : ''}</p><button onClick={() => copyPromo(`SPOT${voucher.id}HEMAT`)}>Salin kode promo <Copy size={15} /></button></div></article>) : <EmptyState title="Belum ada voucher tersedia" detail="Impor data voucher seed untuk memunculkan promo." />}</div><h2 className="subheading">Layanan lokal di sekitarmu</h2><div className="ads-grid">{ads.map((ad) => {
+    const AdIcon = ad.type === 'geo_catering' ? Utensils : ad.type === 'sewa_perlengkapan' ? Volume2 : Gem;
+    return <article className="ad-card" key={ad.id}><span className="ad-icon"><AdIcon size={18} /></span><span className="ad-type">{ad.type.replaceAll('_', ' ')}</span><h3>{ad.item}</h3><p>{ad.business}</p><b>{money(ad.price)}{ad.type === 'geo_catering' ? ' / box' : ''}</b></article>;
+  })}</div></main>;
 }
 
 function BookingsPage({ rows, user, onLogin, onCancel, reviewDrafts, setReviewDrafts, onReview }) {
@@ -624,7 +714,7 @@ function BookingsPage({ rows, user, onLogin, onCancel, reviewDrafts, setReviewDr
   return <main className="content-wrap interior-page"><div className="page-intro"><span className="section-kicker">AKTIVITASMU</span><h1>Pesanan & jadwal</h1><p>Tiket digital, status pembayaran, anggota patungan, dan riwayat booking.</p></div><div className="booking-table">{rows.map((row) => {
     const draft = reviewDrafts[row.spotId] || { rating: 5, wifiScore: 5, comment: '' };
     return <article className="booking-row booking-ticket" key={row.id}>
-      <div className="booking-row-icon">🎟️</div>
+      <div className="booking-row-icon"><Ticket size={17} /></div>
       <div className="booking-row-main"><b>{row.spot}</b><span>{String(row.date).slice(0, 10)} · {String(row.startTime).slice(0, 5)}–{String(row.endTime).slice(0, 5)}</span><small>E-Voucher SerumpunSpot · SRMP-{String(row.id).padStart(6, '0')}</small></div>
       <span className={`status-tag ${row.status}`}>{row.status.replaceAll('_', ' ')}</span><b>{money(row.total)}</b>
       {row.splitCode && <div className="booking-extras"><b>Kode patungan: {row.splitCode}</b><span>{row.participants.length} anggota · pembayaran per peserta tercatat terpisah</span>{row.participants.map((participant, index) => <small key={`${row.id}-${index}`}>{participant.name} · {money(participant.amount)} + {money(participant.platformFee)} layanan · {participant.paymentStatus}</small>)}</div>}
@@ -643,8 +733,8 @@ function BookingsPage({ rows, user, onLogin, onCancel, reviewDrafts, setReviewDr
 function SplitBoard({ rows, user, onJoin, onLogin }) {
   return <main className="content-wrap interior-page"><div className="page-intro"><span className="section-kicker">MAIN BARENG, BAYAR BARENG</span><h1>Papan patungan terbuka</h1><p>Gabung jadwal olahraga atau ruang rapat yang masih mencari anggota.</p></div>
     <div className="split-board">{rows.map((row) => <article className="split-card" key={row.id}>
-      <div className="split-card-art"><img src={illustrationFor({ categoryId: row.categoryId })} alt="" /><span>{row.category}</span></div>
-      <div className="split-card-content"><div className="split-card-title"><h2>{row.spot}</h2><span className="open-split-tag">● Slot patungan terbuka</span></div>
+      <div className="split-card-art"><VenueImage spot={{ id: row.spotId, categoryId: row.categoryId }} alt={`Foto ${row.spot}`} /><span>{row.category}</span></div>
+      <div className="split-card-content"><div className="split-card-title"><h2>{row.spot}</h2><span className="open-split-tag"><CircleDot size={12} /> Slot patungan terbuka</span></div>
         <p>{String(row.date).slice(0, 10)} · {String(row.startTime).slice(0, 5)}–{String(row.endTime).slice(0, 5)}</p>
         <div className="split-progress"><span>{row.participants} dari {row.maxParticipants} orang</span><b>{row.remaining} kuota tersisa</b><div><i style={{ width: `${Math.min(100, row.participants / row.maxParticipants * 100)}%` }} /></div></div>
         <div className="split-card-bottom"><span>Estimasi per orang <b>{money(row.perPerson)}</b> <small>(termasuk layanan Rp1.000)</small></span><button className="primary-button" disabled={Boolean(user) && user.role !== 'mahasiswa'} onClick={() => user ? onJoin(row.id) : onLogin()}>{!user ? 'Masuk untuk gabung' : user.role === 'mahasiswa' ? 'Gabung patungan' : 'Khusus mahasiswa'} <ArrowRight size={15} /></button></div>
@@ -658,18 +748,42 @@ function SplitBoard({ rows, user, onJoin, onLogin }) {
 function CompareModal({ spots, cluster, onClose, onRemove }) {
   return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="compare-modal">
     <button className="modal-close" onClick={onClose}><X size={19} /></button><span className="section-kicker">BANDINGKAN PILIHANMU</span><h2>Mana yang paling cocok?</h2>
-    {!spots.length ? <EmptyState title="Tempat pembanding tidak ditemukan" detail="Pilih kembali spot dari hasil pencarian." /> : <div className="compare-table-wrap"><table className="compare-table"><thead><tr><th>Perbandingan</th>{spots.map((spot) => <th key={spot.id}><img src={illustrationFor(spot)} alt="" /><b>{spot.name}</b><button onClick={() => onRemove(spot.id)}>Hapus</button></th>)}</tr></thead><tbody>
+    {!spots.length ? <EmptyState title="Tempat pembanding tidak ditemukan" detail="Pilih kembali spot dari hasil pencarian." /> : <div className="compare-table-wrap"><table className="compare-table"><thead><tr><th>Perbandingan</th>{spots.map((spot) => <th key={spot.id}><VenueImage spot={spot} alt={`Foto ${spot.name}`} /><b>{spot.name}</b><button onClick={() => onRemove(spot.id)}>Hapus</button></th>)}</tr></thead><tbody>
       <tr><th>Harga / jam</th>{spots.map((spot) => <td key={spot.id}>{money(spot.price)}</td>)}</tr>
       <tr><th>Jarak dari {cluster?.singkatan || 'kampus'}</th>{spots.map((spot) => <td key={spot.id}>{cluster ? `${distanceKm(cluster, spot).toFixed(1)} km` : '—'}</td>)}</tr>
       <tr><th>Kapasitas</th>{spots.map((spot) => <td key={spot.id}>{spot.capacity} orang</td>)}</tr>
-      <tr><th>Rating / Wi-Fi</th>{spots.map((spot) => <td key={spot.id}>★ {Number(spot.rating).toFixed(1)} · Wi-Fi {Number(spot.wifi).toFixed(1)}</td>)}</tr>
+      <tr><th>Rating / Wi-Fi</th>{spots.map((spot) => <td key={spot.id}><Star size={12} fill="currentColor" /> {Number(spot.rating).toFixed(1)} · Wi-Fi {Number(spot.wifi).toFixed(1)}</td>)}</tr>
       <tr><th>Fasilitas utama</th>{spots.map((spot) => <td key={spot.id}>{Object.entries(spot.facilities || {}).filter(([, value]) => value === true).map(([name]) => name.replaceAll('_', ' ')).slice(0, 5).join(', ') || '—'}</td>)}</tr>
     </tbody></table></div>}
     <button className="outline-button compare-done" onClick={onClose}>Selesai membandingkan</button>
   </section></div>;
 }
 
-function AdminPage({ summary, bookings, categoriesData, clusters, spots, ads, vouchers, currentRole, onCreate, onUpdateSpot, onUpdateCategory, onCreateAd, onCreateVoucher, onCreateWalkin, mapPoint, setMapPoint, reload, verifyPartner, verifyStudent }) {
+function BookingActivityList({ bookings, onUpdateBooking, limit }) {
+  const [statusFilter, setStatusFilter] = useState('all');
+  const statusOptions = [
+    ['all', 'Semua'], ['menunggu_pembayaran', 'Menunggu Pembayaran'], ['patungan_berjalan', 'Patungan Berjalan'],
+    ['terkonfirmasi', 'Terkonfirmasi'], ['dibatalkan', 'Dibatalkan']
+  ];
+  const visibleRows = (bookings || []).filter((row) => statusFilter === 'all' || row.status === statusFilter).slice(0, limit || undefined);
+  return <div className="booking-activity-list">
+    {limit !== 5 && <label className="booking-status-filter">Filter status<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>{statusOptions.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>}
+    {visibleRows.map((row) => <article key={row.id} className="booking-activity-row">
+      <div className="booking-activity-main"><b>{row.customerName || 'Pelanggan'}</b><span>{row.customerEmail}{row.customerPhone ? ` · ${row.customerPhone}` : ''}</span><small>{row.spot} · {row.partner}</small></div>
+      <div className="booking-activity-time"><b>{String(row.date).slice(0, 10)}</b><span>{String(row.startTime).slice(0, 5)}–{String(row.endTime).slice(0, 5)} · {row.type === 'patungan_mahasiswa' ? 'Patungan' : 'Reguler'}</span><strong>{money(row.total)}</strong></div>
+      <span className={`status-tag ${row.status}`}>{row.status?.replaceAll('_', ' ')}</span>
+      <div className="booking-activity-actions">
+        {['menunggu_pembayaran', 'patungan_berjalan'].includes(row.status) && <button className="booking-accept" onClick={() => onUpdateBooking(row.id, 'terkonfirmasi')}><Check size={14} /> Accept / Konfirmasi</button>}
+        {['menunggu_pembayaran', 'patungan_berjalan', 'terkonfirmasi'].includes(row.status) ?
+          <button className="booking-reject" onClick={() => onUpdateBooking(row.id, 'dibatalkan')}><X size={14} /> Cancel / Batalkan</button>
+          : <small>{row.adminNote || 'Tidak ada catatan admin.'}</small>}
+      </div>
+    </article>)}
+    {!visibleRows.length && <EmptyState title="Tidak ada booking untuk status ini" detail="Pilih filter status lain untuk melihat aktivitas." />}
+  </div>;
+}
+
+function AdminPage({ summary, bookings, categoriesData, clusters, spots, ads, vouchers, currentRole, onCreate, onUpdateSpot, onUpdateCategory, onCreateAd, onCreateVoucher, onCreateWalkin, mapPoint, setMapPoint, reload, verifyPartner, verifyStudent, onUpdateBooking }) {
   const [partners, setPartners] = useState([]);
   const [students, setStudents] = useState([]);
   const [panel, setPanel] = useState('overview');
@@ -678,25 +792,30 @@ function AdminPage({ summary, bookings, categoriesData, clusters, spots, ads, vo
     request('/admin/students').then(setStudents).catch(() => {});
   }, []);
   const stats = [
-    { title: 'Total spot', value: summary?.spots ?? '—', color: 'blue', icon: '📍' },
-    { title: 'Total booking', value: summary?.bookings ?? '—', color: 'orange', icon: '🗓️' },
-    { title: 'Mahasiswa KTM', value: summary?.students ?? '—', color: 'purple', icon: '🎓' },
-    { title: 'Mitra aktif', value: summary?.partners ?? '—', color: 'green', icon: '🤝' }
+    { title: 'Total spot', value: summary?.spots ?? '—', color: 'blue', Icon: MapPin },
+    { title: 'Total booking', value: summary?.bookings ?? '—', color: 'orange', Icon: CalendarDays },
+    { title: 'Mahasiswa KTM', value: summary?.students ?? '—', color: 'purple', Icon: GraduationCap },
+    { title: 'Mitra aktif', value: summary?.partners ?? '—', color: 'green', Icon: Handshake }
   ];
-  const links = [['overview', '▦', 'Ringkasan'], ['spots', '⌖', 'Kelola spot'], ['spot-edit', '✎', 'Edit spot']];
-  links.push(['ads', '✧', 'Layanan geo']);
-  if (currentRole === 'admin') links.push(['categories', '▤', 'Kategori'], ['partners', '♧', 'Verifikasi mitra'], ['students', '🎓', 'Verifikasi KTM'], ['vouchers', '✦', 'Voucher promo']);
-  links.push(['bookings', '◷', 'Pemesanan']);
-  return <main className="admin-page"><aside className="admin-sidebar"><div className="admin-side-brand"><span className="brand-symbol small"><MapPin size={16} fill="white" /></span> Serumpun<span>Spot</span></div><small>WORKSPACE</small>{links.map(([key, icon, title]) => <button key={key} className={panel === key ? 'admin-nav active' : 'admin-nav'} onClick={() => setPanel(key)}><span>{icon}</span>{title}</button>)}<div className="sidebar-bottom"><span className="online-dot" /> Sistem terhubung</div></aside><section className="admin-main"><div className="admin-top"><div><span className="section-kicker">SERUMPUNSPOT ADMIN</span><h1>Dashboard pengelola</h1></div><button className="outline-button" onClick={reload}>↻ Perbarui data</button></div>
-    {panel === 'overview' && <><div className="admin-welcome"><div><span>SELAMAT DATANG KEMBALI</span><h2>Ruang lokal berkembang bersama.</h2><p>Berikut gambaran aktivitas SerumpunSpot hari ini.</p></div><div className="welcome-ill">📊</div></div><div className="stat-grid">{stats.map((stat) => <article className="stat-card" key={stat.title}><span className={`stat-icon ${stat.color}`}>{stat.icon}</span><small>{stat.title}</small><b>{stat.value}</b><span className="stat-note">Data database aktif</span></article>)}</div><div className="admin-panel"><div className="panel-title"><div><h3>Booking terbaru</h3><p>Aktivitas pemesanan terbaru dari semua pengguna.</p></div><button className="text-link" onClick={() => setPanel('bookings')}>Lihat semua <ArrowRight size={15} /></button></div><div className="admin-booking-list">{(summary?.recent || bookings.slice(0, 5)).map((row) => <div key={row.id} className="admin-booking-item"><span className="admin-table-icon">📌</span><b>{row.spot}</b><span>{String(row.date).slice(0, 10)}</span><span className="status-tag">{row.status?.replaceAll('_', ' ')}</span></div>)}</div></div></>}
+  const links = [
+    ['overview', LayoutDashboard, 'Ringkasan'], ['spots', Map, 'Kelola spot'], ['spot-edit', Pencil, 'Edit spot'],
+    ['ads', Store, 'Layanan geo']
+  ];
+  if (currentRole === 'admin') links.push(['categories', Tags, 'Kategori'], ['partners', Building2, 'Verifikasi mitra'], ['students', GraduationCap, 'Verifikasi KTM'], ['vouchers', Ticket, 'Voucher promo']);
+  links.push(['bookings', CalendarCheck, 'Pemesanan']);
+  return <main className="admin-page"><aside className="admin-sidebar"><div className="admin-side-brand"><span className="brand-symbol small"><MapPin size={16} fill="white" /></span> Serumpun<span>Spot</span></div><small>WORKSPACE</small>{links.map(([key, Icon, title]) => <button key={key} className={panel === key ? 'admin-nav active' : 'admin-nav'} onClick={() => setPanel(key)}><span><Icon size={16} /></span>{title}</button>)}<div className="sidebar-bottom"><span className="online-dot" /> Sistem terhubung</div></aside><section className="admin-main"><div className="admin-top"><div><span className="section-kicker">SERUMPUNSPOT ADMIN</span><h1>Dashboard pengelola</h1></div><button className="outline-button" onClick={reload}><RotateCw size={15} /> Perbarui data</button></div>
+    {panel === 'overview' && <><div className="admin-welcome"><div><span>SELAMAT DATANG KEMBALI</span><h2>Ruang lokal berkembang bersama.</h2><p>Berikut gambaran aktivitas SerumpunSpot hari ini.</p></div><div className="welcome-ill"><BarChart3 size={28} /></div></div><div className="stat-grid">{stats.map((stat) => {
+      const StatIcon = stat.Icon;
+      return <article className="stat-card" key={stat.title}><span className={`stat-icon ${stat.color}`}><StatIcon size={18} /></span><small>{stat.title}</small><b>{stat.value}</b><span className="stat-note">Data database aktif</span></article>;
+    })}</div><div className="admin-panel"><div className="panel-title"><div><h3>Booking terbaru</h3><p>Aktivitas pemesanan pelanggan. Kelola status langsung dari daftar ini.</p></div><button className="text-link" onClick={() => setPanel('bookings')}>Lihat semua <ArrowRight size={15} /></button></div><BookingActivityList bookings={bookings} onUpdateBooking={onUpdateBooking} limit={5} /></div></>}
     {panel === 'spots' && <div className="admin-panel"><div className="panel-title"><div><h3>Tambah spot baru</h3><p>Klik peta untuk memilih titik; kecamatan akan dideteksi otomatis.</p></div></div><form className="spot-form" onSubmit={onCreate}><div className="form-grid"><label>Nama tempat<input name="name" required placeholder="Contoh: Lapangan Serumpun" /></label><label>Kategori<select name="categoryId">{categoriesData.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label><label className="wide">Alamat<input name="address" required placeholder="Alamat lengkap lokasi" /></label><label className="wide">Deskripsi<textarea name="description" rows="2" placeholder="Jelaskan fasilitas dan suasana tempat" /></label><label>Harga / jam<input name="price" type="number" min="0" defaultValue="50000" /></label><label>Kapasitas<input name="capacity" type="number" min="1" defaultValue="10" /></label></div><div className="picker-map"><MapContainer center={FALLBACK_CENTER} zoom={11} className="picker-leaflet"><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><MapPicker onPick={setMapPoint} />{mapPoint && <Marker position={[mapPoint.lat, mapPoint.lng]} />}</MapContainer></div><p className="coordinate-note"><MapPin size={15} /> {mapPoint ? `${mapPoint.lat.toFixed(5)}, ${mapPoint.lng.toFixed(5)}` : 'Belum ada titik dipilih — gunakan titik UBB sebagai default.'}</p><button className="primary-button" type="submit">Simpan spot <ArrowRight size={16} /></button></form></div>}
     {panel === 'spot-edit' && <SpotEditPanel spots={spots} categories={categoriesData} onSave={onUpdateSpot} />}
     {panel === 'categories' && <CategoryManagement categories={categoriesData} onSave={onUpdateCategory} />}
     {panel === 'ads' && <div className="admin-panel"><div className="panel-title"><div><h3>Kelola layanan geo</h3><p>Tambahkan rental perlengkapan, geo-catering, atau promosi hidden gem.</p></div></div><form className="spot-form" onSubmit={onCreateAd}><div className="form-grid"><label>Jenis layanan<select name="serviceType"><option value="sewa_perlengkapan">Sewa perlengkapan</option><option value="geo_catering">Geo-catering</option><option value="hidden_gem_promo">Promosi hidden gem</option></select></label><label>Nama layanan<input name="item" required placeholder="Paket sound system / nasi kotak" /></label><label>Harga<input name="price" type="number" min="0" defaultValue="0" /></label><label className="wide">Deskripsi<textarea name="description" rows="2" placeholder="Keterangan layanan dan cakupan pengantaran" /></label></div><div className="picker-map"><MapContainer center={FALLBACK_CENTER} zoom={11} className="picker-leaflet"><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><MapPicker onPick={setMapPoint} />{mapPoint && <Marker position={[mapPoint.lat, mapPoint.lng]} />}</MapContainer></div><p className="coordinate-note"><MapPin size={15} /> {mapPoint ? `${mapPoint.lat.toFixed(5)}, ${mapPoint.lng.toFixed(5)}` : 'Pilih titik layanan di peta; default memakai lokasi UBB.'}</p><button className="primary-button" type="submit">Tambah layanan <Plus size={15} /></button></form><div className="admin-voucher-list">{ads.map((ad) => <div key={ad.id}><b>{ad.item}</b><span>{ad.business} · {ad.type.replaceAll('_', ' ')} · {money(ad.price)}</span></div>)}</div></div>}
-    {panel === 'partners' && <div className="admin-panel"><div className="panel-title"><div><h3>Verifikasi mitra</h3><p>Periksa status pengelola tempat yang terdaftar.</p></div></div>{partners.map((partner) => <div className="partner-row" key={partner.id}><div className="partner-avatar">🏪</div><div><b>{partner.business}</b><span>{partner.email}</span></div><span className={partner.verified ? 'verified-tag' : 'pending-tag'}>{partner.verified ? 'Terverifikasi' : 'Menunggu verifikasi'}</span><button className="outline-button" onClick={() => verifyPartner(partner.id, !partner.verified)}>{partner.verified ? 'Batalkan' : 'Verifikasi'}</button></div>)}</div>}
-    {panel === 'students' && <div className="admin-panel"><div className="panel-title"><div><h3>Verifikasi KTM mahasiswa</h3><p>Kelola akses promo khusus KTM dan poin mahasiswa.</p></div></div>{students.map((student) => <div className="partner-row" key={student.id}><div className="partner-avatar">🎓</div><div><b>{student.name}</b><span>{student.email} · {student.points} poin</span></div><span className={student.verified ? 'verified-tag' : 'pending-tag'}>{student.verified ? 'Terverifikasi' : 'Belum diverifikasi'}</span><button className="outline-button" onClick={() => verifyStudent(student.id, !student.verified)}>{student.verified ? 'Batalkan' : 'Verifikasi'}</button></div>)}</div>}
+    {panel === 'partners' && <div className="admin-panel"><div className="panel-title"><div><h3>Verifikasi mitra</h3><p>Periksa status pengelola tempat yang terdaftar.</p></div></div>{partners.map((partner) => <div className="partner-row" key={partner.id}><div className="partner-avatar"><Store size={17} /></div><div><b>{partner.business}</b><span>{partner.email}</span></div><span className={partner.verified ? 'verified-tag' : 'pending-tag'}>{partner.verified ? 'Terverifikasi' : 'Menunggu verifikasi'}</span><button className="outline-button" onClick={() => verifyPartner(partner.id, !partner.verified)}>{partner.verified ? 'Batalkan' : 'Verifikasi'}</button></div>)}</div>}
+    {panel === 'students' && <div className="admin-panel"><div className="panel-title"><div><h3>Verifikasi KTM mahasiswa</h3><p>Kelola akses promo khusus KTM dan poin mahasiswa.</p></div></div>{students.map((student) => <div className="partner-row" key={student.id}><div className="partner-avatar"><GraduationCap size={17} /></div><div><b>{student.name}</b><span>{student.email} · {student.points} poin</span></div><span className={student.verified ? 'verified-tag' : 'pending-tag'}>{student.verified ? 'Terverifikasi' : 'Belum diverifikasi'}</span><button className="outline-button" onClick={() => verifyStudent(student.id, !student.verified)}>{student.verified ? 'Batalkan' : 'Verifikasi'}</button></div>)}</div>}
     {panel === 'vouchers' && <div className="admin-panel"><div className="panel-title"><div><h3>Manajemen voucher</h3><p>Atur penawaran promo merchant dan kuota penukaran.</p></div></div><form className="spot-form" onSubmit={onCreateVoucher}><div className="form-grid"><label>Merchant<input name="merchant" required placeholder="Nama merchant" /></label><label>Judul voucher<input name="title" required placeholder="Judul promo" /></label><label>Poin diperlukan<input name="points" type="number" min="0" defaultValue="0" /></label><label>Kuota<input name="quota" type="number" min="0" defaultValue="50" /></label><label className="checkbox-label"><input name="ktmOnly" type="checkbox" defaultChecked /> Khusus KTM</label></div><button className="primary-button" type="submit">Tambah voucher <Plus size={15} /></button></form><div className="admin-voucher-list">{vouchers.map((voucher) => <div key={voucher.id}><b>{voucher.title}</b><span>{voucher.merchant} · {voucher.quota} kuota · {voucher.points} poin</span></div>)}</div></div>}
-    {panel === 'bookings' && <><div className="admin-panel"><div className="panel-title"><div><h3>Kunci jadwal walk-in</h3><p>Jadwal yang sudah diambil langsung di lokasi tidak akan menerima booking online.</p></div></div><form className="spot-form" onSubmit={onCreateWalkin}><div className="form-grid"><label>Tempat<select name="spotId" required>{spots.map((spot) => <option key={spot.id} value={spot.id}>{spot.name}</option>)}</select></label><label>Tanggal<input name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label><label>Mulai<input name="startTime" type="time" defaultValue="18:00" required /></label><label>Selesai<input name="endTime" type="time" defaultValue="19:00" required /></label></div><button className="primary-button" type="submit">Kunci jadwal <ShieldCheck size={15} /></button></form></div><div className="admin-panel"><div className="panel-title"><div><h3>Semua pemesanan</h3><p>Jadwal booking dari pengguna SerumpunSpot.</p></div></div>{bookings.map((row) => <div className="admin-booking-item" key={row.id}><span className="admin-table-icon">📌</span><b>{row.spot}</b><span>{String(row.date).slice(0, 10)} · {String(row.startTime).slice(0, 5)}</span><span className="status-tag">{row.status?.replaceAll('_', ' ')}</span></div>)}</div></>}
+    {panel === 'bookings' && <><div className="admin-panel"><div className="panel-title"><div><h3>Kunci jadwal walk-in</h3><p>Jadwal yang sudah diambil langsung di lokasi tidak akan menerima booking online.</p></div></div><form className="spot-form" onSubmit={onCreateWalkin}><div className="form-grid"><label>Tempat<select name="spotId" required>{spots.map((spot) => <option key={spot.id} value={spot.id}>{spot.name}</option>)}</select></label><label>Tanggal<input name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label><label>Mulai<input name="startTime" type="time" defaultValue="18:00" required /></label><label>Selesai<input name="endTime" type="time" defaultValue="19:00" required /></label></div><button className="primary-button" type="submit">Kunci jadwal <ShieldCheck size={15} /></button></form></div><div className="admin-panel"><div className="panel-title"><div><h3>Semua pemesanan</h3><p>Riwayat lengkap pelanggan, kontak, jadwal, harga, status, dan catatan admin.</p></div></div><BookingActivityList bookings={bookings} onUpdateBooking={onUpdateBooking} /></div></>}
   </section></main>;
 }
 
@@ -723,17 +842,67 @@ function CategoryManagement({ categories, onSave }) {
 }
 
 function PartnerPage({ onLogin, navigate }) {
-  return <main className="content-wrap partner-page"><div className="partner-hero"><span className="section-kicker">TUMBUH BARENG SERUMPUNSPOT</span><h1>Tempatmu layak<br />ditemukan lebih banyak orang.</h1><p>Kelola jadwal, jangkau komunitas kampus, dan buat ruang lokalmu makin ramai.</p><button className="primary-button" onClick={() => onLogin()}>Masuk sebagai mitra <ArrowRight size={16} /></button><div className="partner-hero-art">🏡</div></div><div className="partner-benefits"><article><span>📅</span><h3>Jadwal lebih rapi</h3><p>Kelola booking dan walk-in dalam satu tampilan.</p></article><article><span>📍</span><h3>Ditemukan di peta</h3><p>Jangkau mahasiswa dan komunitas di sekitarmu.</p></article><article><span>📈</span><h3>Bisnis bertumbuh</h3><p>Promosikan tempat dan layanan lokal dengan mudah.</p></article></div><button className="text-link partner-dash-link" onClick={() => navigate('admin')}>Lihat dashboard mitra <ArrowRight size={15} /></button></main>;
+  return <main className="content-wrap partner-page"><div className="partner-hero"><span className="section-kicker">TUMBUH BARENG SERUMPUNSPOT</span><h1>Tempatmu layak<br />ditemukan lebih banyak orang.</h1><p>Kelola jadwal, jangkau komunitas kampus, dan buat ruang lokalmu makin ramai.</p><button className="primary-button" onClick={() => onLogin()}>Masuk sebagai mitra <ArrowRight size={16} /></button><div className="partner-hero-art"><Home size={31} /></div></div><div className="partner-benefits"><article><span className="feature-icon-badge sky"><CalendarDays size={18} /></span><h3>Jadwal lebih rapi</h3><p>Kelola booking dan walk-in dalam satu tampilan.</p></article><article><span className="feature-icon-badge pink"><MapPin size={18} /></span><h3>Ditemukan di peta</h3><p>Jangkau mahasiswa dan komunitas di sekitarmu.</p></article><article><span className="feature-icon-badge aqua"><BarChart3 size={18} /></span><h3>Bisnis bertumbuh</h3><p>Promosikan tempat dan layanan lokal dengan mudah.</p></article></div><button className="text-link partner-dash-link" onClick={() => navigate('admin')}>Lihat dashboard mitra <ArrowRight size={15} /></button></main>;
 }
 
-function LoginModal({ onClose, onLogin }) {
+function LoginModal({ onClose, onDemoLogin, onLogin, onRegister, clusters }) {
+  const [tab, setTab] = useState('login');
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
   const roles = [
-    { id: 'mahasiswa', title: 'Mahasiswa', info: 'Rizky Pratama · akun KTM terverifikasi', icon: '🎓' },
-    { id: 'umum', title: 'Masyarakat umum', info: 'Dina Maharani · pengguna komunitas', icon: '👋' },
-    { id: 'mitra', title: 'Admin mitra', info: 'Budi Santoso · pengelola tempat', icon: '🏪' },
-    { id: 'admin', title: 'Admin super', info: 'Qonita Zalfa · pengelola platform', icon: '🛡️' }
+    { id: 'mahasiswa', title: 'Mahasiswa', info: 'Akun KTM terverifikasi', Icon: GraduationCap },
+    { id: 'umum', title: 'Masyarakat umum', info: 'Pengguna komunitas', Icon: UserRound },
+    { id: 'mitra', title: 'Admin mitra', info: 'Pengelola tempat', Icon: Store },
+    { id: 'admin', title: 'Admin super', info: 'Pengelola platform', Icon: Shield }
   ];
-  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="login-modal"><button className="modal-close" onClick={onClose}><X size={19} /></button><div className="modal-emblem"><MapPin size={23} fill="white" /></div><span className="section-kicker">SELAMAT DATANG DI SERUMPUNSPOT</span><h2>Satu peta, semua ruang.</h2><p>Pilih akun demo untuk mulai menjelajah.</p><div className="demo-role-list">{roles.map((role) => <button key={role.id} className="demo-role" onClick={() => onLogin(role.id)}><span className="role-icon">{role.icon}</span><span><b>{role.title}</b><small>{role.info}</small></span><ArrowRight size={16} /></button>)}</div><small className="demo-notice">Demo login memerlukan API aktif dan database sudah diimpor.</small></section></div>;
+  async function submit(event, action, payload) {
+    event.preventDefault();
+    setSubmitting(true);
+    setFormError('');
+    try { await action(payload); }
+    catch (error) { setFormError(error.message); }
+    finally { setSubmitting(false); }
+  }
+  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="login-modal auth-modal">
+    <button className="modal-close" onClick={onClose}><X size={19} /></button>
+    <div className="modal-emblem"><MapPin size={23} fill="white" /></div>
+    <span className="section-kicker">SELAMAT DATANG DI SERUMPUNSPOT</span><h2>Satu peta, semua ruang.</h2>
+    <div className="auth-tabs" role="tablist">
+      {[['login', 'Masuk'], ['register', 'Daftar Akun Baru'], ['demo', 'Akses Cepat Demo']].map(([value, label]) =>
+        <button key={value} role="tab" aria-selected={tab === value} className={tab === value ? 'active' : ''} onClick={() => { setTab(value); setFormError(''); }}>{label}</button>
+      )}
+    </div>
+    {tab === 'login' && <form className="auth-form" onSubmit={(event) => {
+      const data = new FormData(event.currentTarget);
+      submit(event, onLogin, { email: data.get('email'), password: data.get('password') });
+    }}>
+      <label>Email<input name="email" type="email" autoComplete="email" required placeholder="nama@email.com" /></label>
+      <label>Kata sandi<input name="password" type="password" autoComplete="current-password" required placeholder="Masukkan kata sandi" /></label>
+      {formError && <p className="error-message">{formError}</p>}
+      <button className="primary-button full-button" type="submit" disabled={submitting}>{submitting ? 'Memeriksa...' : 'Masuk'} <ArrowRight size={15} /></button>
+    </form>}
+    {tab === 'register' && <form className="auth-form" onSubmit={(event) => {
+      const data = new FormData(event.currentTarget);
+      submit(event, onRegister, {
+        full_name: data.get('full_name'), email: data.get('email'), password: data.get('password'),
+        phone_number: data.get('phone_number'), role: data.get('role'),
+        cluster_id: data.get('cluster_id') || null
+      });
+    }}>
+      <label>Nama lengkap<input name="full_name" autoComplete="name" minLength="2" maxLength="100" required placeholder="Nama sesuai identitas" /></label>
+      <label>Email<input name="email" type="email" autoComplete="email" required placeholder="nama@email.com" /></label>
+      <label>Nomor telepon<input name="phone_number" type="tel" autoComplete="tel" minLength="6" maxLength="20" required placeholder="08xxxxxxxxxx" /></label>
+      <label>Kata sandi<input name="password" type="password" autoComplete="new-password" minLength="8" maxLength="72" required placeholder="Minimal 8 karakter" /></label>
+      <div className="auth-form-row"><label>Jenis akun<select name="role"><option value="umum">Masyarakat umum</option><option value="mahasiswa">Mahasiswa</option></select></label>
+        <label>Kampus (opsional)<select name="cluster_id"><option value="">Pilih kampus</option>{clusters.map((cluster) => <option value={cluster.id} key={cluster.id}>{cluster.singkatan}</option>)}</select></label></div>
+      {formError && <p className="error-message">{formError}</p>}
+      <button className="primary-button full-button" type="submit" disabled={submitting}>{submitting ? 'Mendaftarkan...' : 'Daftar & masuk'} <ArrowRight size={15} /></button>
+    </form>}
+    {tab === 'demo' && <><p className="auth-description">Pilih peran demo untuk langsung mencoba fitur sesuai akses akun.</p><div className="demo-role-list">{roles.map((role) => {
+      const RoleIcon = role.Icon;
+      return <button key={role.id} className="demo-role" onClick={() => onDemoLogin(role.id)}><span className="role-icon"><RoleIcon size={17} /></span><span><b>{role.title}</b><small>{role.info}</small></span><ArrowRight size={16} /></button>;
+    })}</div><small className="demo-notice">Akses demo memerlukan API aktif dan database sudah diimpor.</small></>}
+  </section></div>;
 }
 
 function distanceKm(first, second) {
@@ -759,21 +928,26 @@ function DetailModal({ spot, ads, date, onClose, onBook, onJoinSplit, onSelectTi
     let active = true;
     setSlots([]);
     setSlotsError('');
-    request(`/spots/${spot.id}/slots?date=${date}`).then((result) => {
+    const refreshSlots = () => request(`/spots/${spot.id}/slots?date=${date}`).then((result) => {
       if (active) setSlots(result.slots);
     }).catch((error) => {
       if (active) setSlotsError(error.message);
     });
-    return () => { active = false; };
+    refreshSlots();
+    const intervalId = window.setInterval(refreshSlots, 15000);
+    return () => { active = false; window.clearInterval(intervalId); };
   }, [spot.id, date]);
   return <div className="modal-backdrop detail-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="detail-modal"><button className="modal-close" onClick={onClose}><X size={19} /></button>
-    <div className="detail-cover"><img src={illustrationFor(spot)} alt={`Ilustrasi ${spot.category}`} /><span>{spot.category}</span><small><Star size={13} fill="currentColor" /> {Number(spot.rating || 4.8).toFixed(1)} · {spot.reviewCount || spot.reviews?.length || 0} ulasan</small></div>
+    <div className="detail-cover"><VenueImage spot={spot} alt={`Foto ${spot.name}`} /><span>{spot.category}</span><small><Star size={13} fill="currentColor" /> {Number(spot.rating || 4.8).toFixed(1)} · {spot.reviewCount || spot.reviews?.length || 0} ulasan</small></div>
     <div className="detail-body"><span className="section-kicker">INFO TEMPAT</span><h2>{spot.name}</h2><p className="booking-location"><MapPin size={14} />{spot.address}</p><p className="detail-description">{spot.description || 'Tempat nyaman untuk kegiatan dan berkumpul bersama komunitas.'}</p>
       <h3>Fasilitas tersedia</h3><div className="facility-list">{facilities.length ? facilities.map(([name]) => <span key={name}><Check size={13} /> {name.replaceAll('_', ' ')}</span>) : <span>Info fasilitas belum ditambahkan.</span>}</div>
       <h3>Jadwal {date} · pukul 08.00–22.00</h3>{slotsError && <p className="error-message">{slotsError}</p>}<div className="detail-slot-grid">{slots.map((slot) => <button key={slot.time} disabled={!['available', 'open_split'].includes(slot.status)} className={`detail-slot ${slot.status}`} title={slot.label} onClick={() => slot.status === 'open_split' ? onJoinSplit(slot.bookingId) : onSelectTime(slot.time)}>{slot.status === 'booked' && <LockKeyhole size={12} />}<b>{slot.time}–{String(Number(slot.time.slice(0, 2)) + 1).padStart(2, '0')}:00</b><small>{slot.label}</small></button>)}</div>
       <h3>Lokasi mikro</h3><div className="detail-map"><MapContainer center={[Number(spot.latitude), Number(spot.longitude)]} zoom={15} className="picker-leaflet" scrollWheelZoom={false}><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><Marker position={[Number(spot.latitude), Number(spot.longitude)]} /></MapContainer></div>
       <h3>Ulasan pengunjung</h3>{spot.reviews?.length ? <div className="review-list">{spot.reviews.slice(0, 3).map((review, index) => <article key={`${review.name}-${index}`}><b>{review.name}</b><span><Star size={12} fill="currentColor" /> {review.rating}/5 {review.wifi && `· Wi-Fi ${review.wifi}/5`}</span><p>{review.comment || 'Pengalaman menyenangkan.'}</p></article>)}</div> : <p className="detail-description">Belum ada ulasan. Jadilah pengunjung pertama yang membagikan pengalaman.</p>}
-      <h3>Add-on lokal dalam radius 3 km</h3>{localAds.length ? <div className="detail-addon-list">{localAds.map((ad) => <span key={ad.id}>{ad.type === 'geo_catering' ? '🍱' : '🔊'} {ad.item} · {money(ad.price)}</span>)}</div> : <p className="detail-description">Belum ada mitra add-on di sekitar tempat ini.</p>}
+      <h3>Add-on lokal dalam radius 3 km</h3>{localAds.length ? <div className="detail-addon-list">{localAds.map((ad) => {
+        const AddonIcon = ad.type === 'geo_catering' ? Utensils : ad.type === 'sewa_perlengkapan' ? Volume2 : Gem;
+        return <span key={ad.id}><i className="feature-icon-badge amber"><AddonIcon size={15} /></i>{ad.item} · {money(ad.price)}</span>;
+      })}</div> : <p className="detail-description">Belum ada mitra add-on di sekitar tempat ini.</p>}
       <div className="detail-bottom"><b dangerouslySetInnerHTML={{ __html: pricePerHour(spot.price) }} /><button className="primary-button" onClick={onBook}>Pilih jadwal <ArrowRight size={16} /></button></div>
     </div></section></div>;
 }
@@ -789,7 +963,7 @@ function BookingModal({ spot, onClose, onSubmit, date, setDate, time, setTime, d
     let active = true;
     setSlots([]);
     setSlotsError('');
-    request(`/spots/${spot.id}/slots?date=${date}`).then((result) => {
+    const refreshSlots = () => request(`/spots/${spot.id}/slots?date=${date}`).then((result) => {
       if (!active) return;
       setSlots(result.slots);
       if (!result.slots.some((slot) => slot.time === time && slot.status === 'available')) {
@@ -802,7 +976,9 @@ function BookingModal({ spot, onClose, onSubmit, date, setDate, time, setTime, d
         setSlotsError(error.message);
       }
     });
-    return () => { active = false; };
+    refreshSlots();
+    const intervalId = window.setInterval(refreshSlots, 15000);
+    return () => { active = false; window.clearInterval(intervalId); };
   }, [spot.id, date]);
   function toggleAddon(id) {
     const numericId = Number(id);
@@ -824,7 +1000,7 @@ function BookingModal({ spot, onClose, onSubmit, date, setDate, time, setTime, d
 }
 
 function EmptyState({ title, detail, action }) {
-  return <div className="empty-state"><div>🧭</div><h3>{title}</h3><p>{detail}</p>{action}</div>;
+  return <div className="empty-state"><div><Compass size={27} /></div><h3>{title}</h3><p>{detail}</p>{action}</div>;
 }
 
 export default App;

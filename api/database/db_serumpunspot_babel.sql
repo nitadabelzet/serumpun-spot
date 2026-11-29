@@ -268,11 +268,11 @@ INSERT INTO `categories` (`category_name`, `icon_slug`, `description`) VALUES
 
 -- 4. Seed Users (Admin, Mitra, & Mahasiswa)
 INSERT INTO `users` (`cluster_id`, `full_name`, `email`, `password`, `phone_number`, `nim_ktm_verified`, `points`, `role`) VALUES
-(1, 'Qonita Zalfa Zahiya', 'qonita@serumpunspot.id', '$2y$10$hashedpasswordadmin01', '081271001105', 1, 500, 'admin'),
-(NULL, 'Budi Santoso', 'budi.gor@serumpunspot.id', '$2y$10$hashedpasswordmitra01', '081367002211', 0, 0, 'mitra'),
-(NULL, 'Sari Melati', 'sari.kopi@serumpunspot.id', '$2y$10$hashedpasswordmitra02', '081367003322', 0, 0, 'mitra'),
-(1, 'Rizky Pratama', 'rizky.mhs@ubb.ac.id', '$2y$10$hashedpasswordmhs01', '085268004433', 1, 120, 'mahasiswa'),
-(NULL, 'Dina Maharani', 'dina.umum@serumpunspot.id', '$2y$10$hashedpasswordumum01', '085379005544', 0, 0, 'umum');
+(1, 'Qonita Zalfa Zahiya', 'qonita@serumpunspot.id', '$2a$10$zHND5yzcIinEARBcyGGHMOJN5pslvaHE3BisGeqJFtDsCHpfKWr2S', '081271001105', 1, 500, 'admin'),
+(NULL, 'Budi Santoso', 'budi.gor@serumpunspot.id', '$2a$10$zHND5yzcIinEARBcyGGHMOJN5pslvaHE3BisGeqJFtDsCHpfKWr2S', '081367002211', 0, 0, 'mitra'),
+(NULL, 'Sari Melati', 'sari.kopi@serumpunspot.id', '$2a$10$zHND5yzcIinEARBcyGGHMOJN5pslvaHE3BisGeqJFtDsCHpfKWr2S', '081367003322', 0, 0, 'mitra'),
+(1, 'Rizky Pratama', 'rizky.mhs@ubb.ac.id', '$2a$10$zHND5yzcIinEARBcyGGHMOJN5pslvaHE3BisGeqJFtDsCHpfKWr2S', '085268004433', 1, 120, 'mahasiswa'),
+(NULL, 'Dina Maharani', 'dina.umum@serumpunspot.id', '$2a$10$zHND5yzcIinEARBcyGGHMOJN5pslvaHE3BisGeqJFtDsCHpfKWr2S', '085379005544', 0, 0, 'umum');
 
 -- 5. Seed Mitra Owners
 INSERT INTO `mitra_owners` (`user_id`, `business_name`, `business_address`, `phone_number`, `bank_account`, `is_verified`) VALUES
@@ -327,19 +327,19 @@ INSERT INTO `split_payments` (`booking_id`, `user_id`, `participant_name`, `amou
 (8, 5, 'Dina Maharani', 12500, 1000, 'pending');
 
 INSERT INTO `spot_images` (`spot_id`, `image_path`, `image_type`) VALUES
-(1, '/illustrations/futsal.svg', 'utama'), (2, '/illustrations/badminton.svg', 'utama'),
-(3, '/illustrations/meeting.svg', 'utama'), (4, '/illustrations/hidden-gem.svg', 'utama'),
-(5, '/illustrations/futsal.svg', 'utama'), (6, '/illustrations/futsal.svg', 'utama'),
-(7, '/illustrations/futsal.svg', 'utama'), (8, '/illustrations/voli.svg', 'utama'),
-(9, '/illustrations/voli.svg', 'utama'), (10, '/illustrations/voli.svg', 'utama'),
-(11, '/illustrations/badminton.svg', 'utama'), (12, '/illustrations/badminton.svg', 'utama'),
-(13, '/illustrations/badminton.svg', 'utama'), (14, '/illustrations/coworking.svg', 'utama'),
-(15, '/illustrations/coworking.svg', 'utama'), (16, '/illustrations/coworking.svg', 'utama'),
-(17, '/illustrations/coworking.svg', 'utama'), (18, '/illustrations/meeting.svg', 'utama'),
-(19, '/illustrations/meeting.svg', 'utama'), (20, '/illustrations/event.svg', 'utama'),
-(21, '/illustrations/event.svg', 'utama'), (22, '/illustrations/event.svg', 'utama'),
-(23, '/illustrations/hidden-gem.svg', 'utama'), (24, '/illustrations/hidden-gem.svg', 'utama'),
-(25, '/illustrations/hidden-gem.svg', 'utama');
+(1, '/photos/spot-01.jpg', 'utama'), (2, '/photos/spot-02.jpg', 'utama'),
+(3, '/photos/spot-03.jpg', 'utama'), (4, '/photos/spot-04.jpg', 'utama'),
+(5, '/photos/spot-05.jpg', 'utama'), (6, '/photos/spot-06.jpg', 'utama'),
+(7, '/photos/spot-07.jpg', 'utama'), (8, '/photos/spot-08.jpg', 'utama'),
+(9, '/photos/spot-09.jpg', 'utama'), (10, '/photos/spot-10.jpg', 'utama'),
+(11, '/photos/spot-11.jpg', 'utama'), (12, '/photos/spot-12.jpg', 'utama'),
+(13, '/photos/spot-13.jpg', 'utama'), (14, '/photos/spot-14.jpg', 'utama'),
+(15, '/photos/spot-15.jpg', 'utama'), (16, '/photos/spot-16.jpg', 'utama'),
+(17, '/photos/spot-17.jpg', 'utama'), (18, '/photos/spot-18.jpg', 'utama'),
+(19, '/photos/spot-19.jpg', 'utama'), (20, '/photos/spot-20.jpg', 'utama'),
+(21, '/photos/spot-21.jpg', 'utama'), (22, '/photos/spot-22.jpg', 'utama'),
+(23, '/photos/spot-23.jpg', 'utama'), (24, '/photos/spot-24.jpg', 'utama'),
+(25, '/photos/spot-25.jpg', 'utama');
 
 INSERT INTO `spot_reviews` (`spot_id`, `user_id`, `rating`, `wifi_score`, `comment`) VALUES
 (1, 4, 5, 4, 'Lapangan rapi dan dekat kampus.'), (2, 5, 5, 4, 'Empat line dan pencahayaan bagus.'),

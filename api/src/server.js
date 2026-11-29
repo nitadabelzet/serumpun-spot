@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import jwt from 'jsonwebtoken';
+import bcrypt from 'bcryptjs';
 import { pool, testConnection } from './db.js';
 
 const app = express();
@@ -104,12 +105,42 @@ app.get('/api/spots', asyncRoute(async (req, res) => {
   if (capacity === '6to15') where.push('s.capacity BETWEEN 6 AND 15');
   if (capacity === 'over20') where.push('s.capacity > 20');
   const facilityExpressions = {
-    wifi_fast: "JSON_EXTRACT(s.facilities_json, '$.wifi') = true AND CAST(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.wifi_speed_mbps')) AS UNSIGNED) >= 50",
-    plugs: "JSON_EXTRACT(s.facilities_json, '$.colokan_banyak') = true",
-    ac: "JSON_EXTRACT(s.facilities_json, '$.ac') = true",
-    projector: "JSON_EXTRACT(s.facilities_json, '$.proyektor') = true",
-    night: "JSON_EXTRACT(s.facilities_json, '$.buka_malam') = true",
-    ktm: "EXISTS (SELECT 1 FROM vouchers v WHERE v.ktm_only = 1 AND v.quota > 0)"
+    wifi_fast: `(JSON_EXTRACT(s.facilities_json, '$.wifi') = true
+      OR CAST(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.wifi_speed_mbps')) AS UNSIGNED) >= 50
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.wifi')), '')) LIKE '%wifi%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.wifi')), '')) LIKE '%wi-fi kencang%'
+      OR EXISTS (SELECT 1 FROM spot_reviews wr WHERE wr.spot_id = s.spot_id AND wr.wifi_score >= 4))`,
+    plugs: `(JSON_EXTRACT(s.facilities_json, '$.colokan_banyak') = true
+      OR JSON_EXTRACT(s.facilities_json, '$.colokan') = true
+      OR JSON_EXTRACT(s.facilities_json, '$.stopkontak') = true
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.colokan')), '')) LIKE '%colokan%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.colokan')), '')) LIKE '%stopkontak%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.colokan_banyak')), '')) LIKE '%colokan%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.stopkontak')), '')) LIKE '%stopkontak%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.stopkontak')), '')) LIKE '%colokan%')`,
+    ac: `(JSON_EXTRACT(s.facilities_json, '$.ac') = true
+      OR JSON_EXTRACT(s.facilities_json, '$.full_ac') = true
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.ac')), '')) LIKE '%full ac%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.full_ac')), '')) LIKE '%full ac%')`,
+    projector: `(JSON_EXTRACT(s.facilities_json, '$.proyektor') = true
+      OR JSON_EXTRACT(s.facilities_json, '$.projector') = true
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.proyektor')), '')) LIKE '%proyektor%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.projector')), '')) LIKE '%projector%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.proyektor')), '')) LIKE '%lcd%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.projector')), '')) LIKE '%lcd%')`,
+    night: `(JSON_EXTRACT(s.facilities_json, '$.buka_malam') = true
+      OR JSON_EXTRACT(s.facilities_json, '$.malam') = true
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.buka_malam')), '')) LIKE '%malam%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.buka_malam')), '')) LIKE '%24 jam%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.buka_malam')), '')) LIKE '%22:00%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.malam')), '')) LIKE '%malam%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.jam_operasional')), '')) LIKE '%22:00%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.jam_operasional')), '')) LIKE '%24 jam%')`,
+    ktm: `(JSON_EXTRACT(s.facilities_json, '$.harga_mahasiswa') = true
+      OR JSON_EXTRACT(s.facilities_json, '$.promo_ktm') = true
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.harga_mahasiswa')), '')) LIKE '%diskon ktm%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.promo_ktm')), '')) LIKE '%promo ktm%'
+      OR LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.facilities_json, '$.promo_ktm')), '')) LIKE '%diskon ktm%')`
   };
   const selectedFacilities = String(facilities || '').split(',').filter((item) => Object.hasOwn(facilityExpressions, item));
   selectedFacilities.forEach((facility) => where.push(facilityExpressions[facility]));
@@ -242,6 +273,52 @@ app.post('/api/demo-login', asyncRoute(async (req, res) => {
   if (!rows.length) return res.status(503).json({ error: 'Akun demo tidak tersedia. Impor database seed terlebih dahulu.' });
   const user = rows[0];
   res.json({ ...user, token: jwt.sign({ id: user.id, role: user.role }, jwtSecret, { expiresIn: '8h' }) });
+}));
+
+app.post('/api/auth/register', asyncRoute(async (req, res) => {
+  const fullName = String(req.body.full_name || '').trim();
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  const phoneNumber = String(req.body.phone_number || '').trim();
+  const role = req.body.role;
+  const clusterId = req.body.cluster_id == null || req.body.cluster_id === '' ? null : Number(req.body.cluster_id);
+  if (fullName.length < 2 || fullName.length > 100 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 150 ||
+      password.length < 8 || password.length > 72 ||
+      phoneNumber.length < 6 || phoneNumber.length > 20 ||
+      !['mahasiswa', 'umum'].includes(role) ||
+      (clusterId !== null && (!Number.isInteger(clusterId) || clusterId < 1))) {
+    return res.status(400).json({ error: 'Data pendaftaran tidak valid. Pastikan semua kolom terisi dan kata sandi minimal 8 karakter.' });
+  }
+  if (clusterId !== null) {
+    const [[cluster]] = await pool.query('SELECT cluster_id FROM kampus_clusters WHERE cluster_id = :clusterId', { clusterId });
+    if (!cluster) return res.status(400).json({ error: 'Klaster kampus tidak ditemukan.' });
+  }
+  const passwordHash = await bcrypt.hash(password, 12);
+  try {
+    const [result] = await pool.query(`INSERT INTO users
+      (cluster_id, full_name, email, password, phone_number, nim_ktm_verified, points, role)
+      VALUES (:clusterId, :fullName, :email, :password, :phoneNumber, 0, 0, :role)`,
+    { clusterId, fullName, email, password: passwordHash, phoneNumber, role });
+    const user = { id: result.insertId, name: fullName, email, role, points: 0, verified: 0 };
+    return res.status(201).json({ ...user, token: jwt.sign({ id: user.id, role: user.role }, jwtSecret, { expiresIn: '8h' }) });
+  } catch (error) {
+    if (error.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'Email tersebut sudah terdaftar.' });
+    throw error;
+  }
+}));
+
+app.post('/api/auth/login', asyncRoute(async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  if (!email || !password) return res.status(400).json({ error: 'Email dan kata sandi wajib diisi.' });
+  const [[user]] = await pool.query(`SELECT user_id id, full_name name, email, password, role, points,
+    nim_ktm_verified verified FROM users WHERE email = :email LIMIT 1`, { email });
+  if (!user || !await bcrypt.compare(password, user.password)) {
+    return res.status(401).json({ error: 'Email atau kata sandi tidak sesuai.' });
+  }
+  const { password: _password, ...userData } = user;
+  res.json({ ...userData, token: jwt.sign({ id: user.id, role: user.role }, jwtSecret, { expiresIn: '8h' }) });
 }));
 
 app.get('/api/splits', asyncRoute(async (_req, res) => {
@@ -527,6 +604,76 @@ app.post('/api/bookings', requireAuth, asyncRoute(async (req, res) => {
     }
     await connection.commit();
     res.status(201).json({ id: result.insertId, total: price, splitCode, status: type === 'patungan_mahasiswa' ? 'patungan_berjalan' : 'menunggu_pembayaran' });
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}));
+
+app.get('/api/admin/bookings', requireAuth, requireRole('admin', 'mitra'), asyncRoute(async (req, res) => {
+  const params = {};
+  let partnerScope = '';
+  if (req.user.role === 'mitra') {
+    const [[owner]] = await pool.query('SELECT mitra_id id FROM mitra_owners WHERE user_id = :userId', { userId: req.user.id });
+    if (!owner) return res.status(403).json({ error: 'Akun ini belum terhubung ke profil mitra.' });
+    partnerScope = ' AND s.mitra_id = :partnerId';
+    params.partnerId = Number(owner.id);
+  }
+  const [rows] = await pool.query(`SELECT b.booking_id id, b.user_id userId, u.full_name customerName, u.email customerEmail,
+    u.phone_number customerPhone, b.spot_id spotId, s.spot_name spot, DATE_FORMAT(b.booking_date, '%Y-%m-%d') date,
+    b.start_time startTime, b.end_time endTime, b.booking_type type, b.total_price total, b.status, b.admin_note adminNote,
+    m.business_name partner FROM bookings b
+    JOIN users u ON u.user_id = b.user_id
+    JOIN spots s ON s.spot_id = b.spot_id
+    JOIN mitra_owners m ON m.mitra_id = s.mitra_id
+    WHERE 1 = 1${partnerScope}
+    ORDER BY b.created_at DESC, b.booking_id DESC`, params);
+  res.json(rows.map((row) => ({ ...row, total: Number(row.total) })));
+}));
+
+app.patch('/api/admin/bookings/:id/status', requireAuth, requireRole('admin', 'mitra'), asyncRoute(async (req, res) => {
+  const bookingId = Number(req.params.id);
+  const { status } = req.body;
+  const adminNote = String(req.body.admin_note || '').trim();
+  if (!Number.isInteger(bookingId) || bookingId < 1 ||
+      !['terkonfirmasi', 'dibatalkan'].includes(status) || adminNote.length > 1000 ||
+      (status === 'dibatalkan' && !adminNote)) {
+    return res.status(400).json({ error: 'Status atau catatan admin tidak valid. Alasan pembatalan wajib diisi.' });
+  }
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [[booking]] = await connection.query(`SELECT b.booking_id id, b.status, s.mitra_id partnerId
+      FROM bookings b JOIN spots s ON s.spot_id = b.spot_id
+      WHERE b.booking_id = :bookingId FOR UPDATE`, { bookingId });
+    if (!booking) {
+      await connection.rollback();
+      return res.status(404).json({ error: 'Booking tidak ditemukan.' });
+    }
+    if (req.user.role === 'mitra') {
+      const [[owner]] = await connection.query('SELECT mitra_id id FROM mitra_owners WHERE user_id = :userId', { userId: req.user.id });
+      if (!owner || Number(owner.id) !== Number(booking.partnerId)) {
+        await connection.rollback();
+        return res.status(403).json({ error: 'Mitra hanya dapat mengelola booking pada spot miliknya.' });
+      }
+    }
+    const canAccept = ['menunggu_pembayaran', 'patungan_berjalan'].includes(booking.status);
+    const canCancel = ['menunggu_pembayaran', 'patungan_berjalan', 'terkonfirmasi'].includes(booking.status);
+    if ((status === 'terkonfirmasi' && !canAccept) || (status === 'dibatalkan' && !canCancel)) {
+      await connection.rollback();
+      return res.status(409).json({ error: 'Booking ini sudah diproses dan tidak dapat diubah lagi.' });
+    }
+    const note = adminNote || `Booking dikonfirmasi oleh ${req.user.role === 'admin' ? 'Admin Super' : 'Admin Mitra'}.`;
+    await connection.query(`UPDATE bookings SET status = :status,
+      admin_note = CASE WHEN :adminNote = '' THEN admin_note ELSE :adminNote END
+      WHERE booking_id = :bookingId`, { bookingId, status, adminNote });
+    await connection.query(`INSERT INTO booking_logs (booking_id, changed_by_user_id, status, notes)
+      VALUES (:bookingId, :userId, :status, :notes)`,
+    { bookingId, userId: Number(req.user.id), status, notes: note });
+    await connection.commit();
+    res.json({ ok: true, id: bookingId, status, adminNote: adminNote || null });
   } catch (error) {
     await connection.rollback();
     throw error;
