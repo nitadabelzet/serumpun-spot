@@ -1,0 +1,7 @@
+node_modules/
+.env
+api/.env
+api/node_modules/
+frontend-serumpunspot/node_modules/
+frontend-serumpunspot/dist/
+.DS_Store

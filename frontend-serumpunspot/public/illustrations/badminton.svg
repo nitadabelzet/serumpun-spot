@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#e5e9ff"/><stop offset="1" stop-color="#9daefb"/></linearGradient>
+    <linearGradient id="floor" x2="0" y2="1"><stop stop-color="#3c70d8"/><stop offset="1" stop-color="#244ca7"/></linearGradient>
+  </defs>
+  <rect width="1280" height="720" fill="url(#bg)"/>
+  <path d="M0 410h1280v310H0z" fill="url(#floor)"/>
+  <path d="M100 453h1080v222H100z" fill="none" stroke="#fff" stroke-width="8"/>
+  <path d="M640 453v222m-540-111h1080M100 507h1080M100 621h1080" fill="none" stroke="#fff" stroke-width="5" opacity=".9"/>
+  <path d="M600 243c4-63 63-103 119-75 56 27 59 99 10 137l-75 57-68-73z" fill="#fff" stroke="#3658a9" stroke-width="8"/>
+  <path d="m649 351 170 183" stroke="#9c613b" stroke-width="17" stroke-linecap="round"/>
+  <path d="M615 259q49 17 96 65m-112-30q53 15 101 63m-70-108q41 24 80 73m-120-12q50 14 95 59" fill="none" stroke="#8ab8e8" stroke-width="6"/>
+  <circle cx="924" cy="270" r="28" fill="#ffc34e"/><path d="m924 242 16 28-16 28-16-28z" fill="#fff"/>
+  <text x="75" y="112" fill="#243f8d" font-family="Arial,sans-serif" font-size="46" font-weight="700">RALLY WAKTUMU</text>
+  <text x="75" y="159" fill="#3956a0" font-family="Arial,sans-serif" font-size="25">Pilih line, ajak teman, mulai bermain</text>
+</svg>

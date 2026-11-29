@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#d8f8e8"/><stop offset="1" stop-color="#ffc4a5"/></linearGradient>
+    <linearGradient id="shop" x2="0" y2="1"><stop stop-color="#ffe08a"/><stop offset="1" stop-color="#ff9a70"/></linearGradient>
+  </defs>
+  <rect width="1280" height="720" fill="url(#bg)"/>
+  <circle cx="1050" cy="135" r="72" fill="#fff" opacity=".45"/>
+  <path d="M0 492q195-140 390 0t390 0 500 0v228H0z" fill="#91d3a4"/>
+  <path d="M300 270h690v300H300z" fill="#fff8e9" stroke="#bd865f" stroke-width="10"/>
+  <path d="m260 280 100-145h560l100 145z" fill="url(#shop)" stroke="#bd865f" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M394 282h490v72H394z" fill="#fff2d6"/>
+  <path d="M420 280v72m85-72v72m85-72v72m85-72v72m85-72v72m85-72v72" stroke="#ff8d70" stroke-width="10"/>
+  <rect x="375" y="390" width="190" height="180" rx="14" fill="#8fd3e0"/>
+  <rect x="627" y="382" width="298" height="188" rx="12" fill="#ffe5b5"/>
+  <circle cx="770" cy="457" r="35" fill="#9d6841"/><path d="M740 470q30 22 60 0" fill="none" stroke="#fff" stroke-width="7"/>
+  <path d="M320 595h670" stroke="#9c744e" stroke-width="14" stroke-linecap="round"/>
+  <path d="M240 470q-44-78 3-138 58 51 24 128m727 3q-38-81 17-141 50 58 14 133" fill="#54b77e"/>
+  <text x="98" y="100" fill="#286d54" font-family="Arial,sans-serif" font-size="40" font-weight="700">HIDDEN GEM LOKAL</text>
+  <text x="98" y="146" fill="#3c8b69" font-family="Arial,sans-serif" font-size="23">Temukan rasa dan cerita di gang kecil</text>
+</svg>

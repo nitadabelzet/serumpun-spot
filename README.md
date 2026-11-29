@@ -1,0 +1,76 @@
+# SerumpunSpot
+
+SerumpunSpot is a full-stack directory and booking prototype for activity spaces, study rooms, campus venues, and local hidden gems in Bangka Belitung.
+
+## Requirements
+
+- Node.js 20+ and npm
+- MySQL 8.4+ (the spatial SQL uses SRID 4326 and explicit `axis-order=long-lat`)
+
+## One-time database installation
+
+Import `api/database/db_serumpunspot_babel.sql` once using MySQL Workbench, HeidiSQL, phpMyAdmin, or:
+
+```powershell
+cmd.exe /c "mysql -u root -p < api\database\db_serumpunspot_babel.sql"
+```
+
+**Warning:** the SQL starts with `DROP DATABASE IF EXISTS db_serumpunspot_babel`. Importing it again deletes and recreates that database and its data. Back up any existing data first. The seed includes 13 application tables, 14 campus clusters, all seven categories, 25 sample spots, reviews, local SVG illustrations, and bookings for today/tomorrow.
+
+The supplied seed data is demo data. The password fields are placeholders; the app's one-click demo login selects seeded accounts directly and is enabled by default for local development (`DEMO_MODE=true`). Demo sessions use signed JWTs and role guards for booking and admin endpoints. Set a private `JWT_SECRET`, disable demo login (`DEMO_MODE=false`), and implement real password setup/authentication before exposing the service publicly.
+
+## Run the API
+
+In terminal 1:
+
+```powershell
+cd api
+npm.cmd install
+Copy-Item .env.example .env
+# Set DB_HOST, DB_PORT, DB_USER, DB_PASSWORD in .env to match your local MySQL.
+npm.cmd run dev
+```
+
+API: `http://localhost:4000`; health check: `http://localhost:4000/api/health`.
+
+## Run the frontend
+
+In terminal 2:
+
+```powershell
+cd frontend-serumpunspot
+npm.cmd install
+npm.cmd run dev
+```
+
+Frontend: `http://localhost:5173`. To use another API host, set `VITE_API_URL` to the API base URL (including `/api`) before starting Vite.
+
+## Implemented functionality
+
+- Traveloka-inspired responsive home, category search, promotions, spot cards, and Leaflet/OpenStreetMap map + list results.
+- Demo login for admin, mitra, student, and public users.
+- Spot detail data, reviews/images endpoint, local geo ads/vouchers, booking modal, regular and student split booking.
+- Spot detail modal with facility list, micro-map, reviews, and nearby geo-ad add-ons (server-validated within 3 km).
+- Booking endpoint checks overlapping time slots in a database transaction while locking the spot row; conflicting bookings return HTTP 409. Split booking creates participant shares with the configured Rp1,000 fee.
+- Admin summary, partner and student verification, voucher creation, spot and category editing, and spot form with map coordinate selection and spatial district detection.
+- Partner dashboard to lock walk-in time slots and register location-based rental, catering, or hidden-gem services.
+- Campus-cluster and adjustable-radius filtering with MySQL spatial distance queries; search map draws the database district polygons.
+- Advanced filters for all 14 campus clusters, category, price, capacity, facilities, and sorting by distance, price, rating, or remaining slots.
+- A complete 08:00–22:00 hourly availability view with `available`, `booked`, `open_split`, and `passed` states on cards, details, and checkout.
+- Open split-bill board with capacity tracking, per-person estimates, authenticated joining, booking history/e-voucher codes, cancellation while awaiting payment, and post-completion ratings.
+- Compare up to three spots and category-specific local SVG artwork that works without remote image dependencies.
+- MySQL health, categories, campus clusters, spots, geo ads, vouchers, booking, and admin endpoints.
+
+## Database notes
+
+The supplied schema contains all 13 requested tables and all seven categories. The original seed used latitude-longitude WKT ordering despite EPSG:4326's axis conventions and standard map coordinate usage. The project SQL now uses longitude-latitude WKT consistently with MySQL's explicit `axis-order=long-lat` option. API map coordinates are returned as longitude/latitude and sent to Leaflet as latitude/longitude.
+
+The sample regional polygons are simplified demonstration boundaries, not authoritative administrative GIS boundaries. Several campus coordinates without a dedicated public map feature are approximate placements within the supplied address area; verify those points and replace the sample polygons with authoritative GIS data before relying on district assignment in production. Test database import and spatial functions against the selected MySQL version; MySQL 8.4 is the target.
+
+## API routes
+
+- `GET /api/health`, `/api/categories`, `/api/clusters`, `/api/regions`, `/api/spots`, `/api/spots/:id`, `/api/spots/:id/slots?date=YYYY-MM-DD`, `/api/spots/:id/availability`, `/api/ads`, `/api/vouchers`, `/api/splits`
+- `POST /api/demo-login`
+- Authenticated: `GET /api/bookings`, `POST /api/bookings`, `PATCH /api/bookings/:id/cancel`, `POST /api/spots/:id/reviews`, `POST /api/splits/:id/join`
+- Admin/mitra: `GET /api/admin/summary`, `POST /api/admin/spots`, `PATCH /api/admin/spots/:id`, `POST /api/admin/ads`, `POST /api/admin/walkins`
+- Admin-only: `GET /api/admin/partners`, `GET /api/admin/students`, `POST /api/admin/vouchers`, `PATCH /api/admin/categories/:id`, `PATCH /api/admin/partners/:id/verify`, `PATCH /api/admin/users/:id/verify`
