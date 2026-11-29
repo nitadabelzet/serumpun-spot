@@ -21,6 +21,50 @@ const isValidDate = (value) => {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 };
 const jwtSecret = process.env.JWT_SECRET || 'local-development-secret-change-before-deploying';
+const adminWhatsappNumber = process.env.ADMIN_WHATSAPP_NUMBER || '6281367285893';
+const configuredPaymentMethods = [
+  {
+    id: 'qris', group: 'QRIS', label: 'QRIS All Payment',
+    description: 'Scan QRIS SerumpunSpot dengan DANA, OVO, GoPay, ShopeePay, LinkAja, atau mobile banking.',
+    destination: process.env.PAYMENT_QRIS_DESTINATION || '',
+    accountName: process.env.PAYMENT_QRIS_MERCHANT || '',
+    imageUrl: process.env.PAYMENT_QRIS_IMAGE_URL || ''
+  },
+  ...[
+    ['bca', 'BCA'], ['bri', 'BRI'], ['bni', 'BNI'], ['mandiri', 'Mandiri'], ['sumselbabel', 'Bank Sumsel Babel']
+  ].map(([id, label]) => ({
+    id: `bank_${id}`, group: 'Transfer Bank', label: `Transfer ${label}`,
+    description: 'Virtual Account / transfer bank.',
+    destination: process.env[`PAYMENT_${id.toUpperCase()}_ACCOUNT`] || '',
+    accountName: process.env[`PAYMENT_${id.toUpperCase()}_NAME`] || ''
+  })),
+  ...[
+    ['dana', 'DANA'], ['ovo', 'OVO'], ['gopay', 'GoPay'], ['shopeepay', 'ShopeePay']
+  ].map(([id, label]) => ({
+    id: `wallet_${id}`, group: 'E-Wallet', label,
+    description: `Pembayaran ${label}.`,
+    destination: process.env[`PAYMENT_${id.toUpperCase()}_NUMBER`] || '',
+    accountName: process.env[`PAYMENT_${id.toUpperCase()}_NAME`] || ''
+  })),
+  {
+    id: 'cash', group: 'Bayar di Tempat', label: 'Bayar di Tempat / Cash On Location',
+    description: 'Khusus DP dan konfirmasi admin sebelum jadwal digunakan.',
+    destination: 'DP dan konfirmasi pembayaran disepakati melalui WhatsApp admin.',
+    accountName: '', configured: true
+  }
+].map((method) => ({
+  ...method,
+  configured: method.configured ?? Boolean(method.destination && (method.id === 'qris' || method.accountName))
+}));
+const paymentMethodById = new Map(configuredPaymentMethods.map((method) => [method.id, method]));
+const paymentMethodFromNote = (note) => String(note || '').match(/\[Metode:\s*(.+?)\s*-\s*Menunggu Verifikasi Admin\]/i)?.[1] || null;
+const paymentStatusFor = (status, note) => {
+  if (['terkonfirmasi', 'selesai'].includes(status)) return 'paid';
+  if (status === 'dibatalkan') return 'cancelled';
+  if (paymentMethodFromNote(note)) return 'awaiting_verification';
+  if (status === 'patungan_berjalan') return 'split_open';
+  return 'waiting';
+};
 const requireAuth = (req, res, next) => {
   const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
   if (!token) return res.status(401).json({ error: 'Silakan masuk terlebih dahulu.' });
@@ -44,6 +88,10 @@ app.get('/api/health', asyncRoute(async (_req, res) => {
     res.status(503).json({ ok: false, database: 'disconnected', error: error.message });
   }
 }));
+
+app.get('/api/payment-methods', (_req, res) => {
+  res.json({ adminWhatsappNumber, methods: configuredPaymentMethods });
+});
 
 app.get('/api/categories', asyncRoute(async (_req, res) => {
   const [rows] = await pool.query('SELECT category_id id, category_name name, icon_slug icon, description FROM categories ORDER BY category_id');
@@ -383,12 +431,19 @@ app.post('/api/splits/:id/join', requireAuth, asyncRoute(async (req, res) => {
       (booking_id, user_id, participant_name, amount, platform_fee, payment_status)
       VALUES (:bookingId, :userId, :name, :amount, 1000, 'pending')`,
     { bookingId, userId: Number(req.user.id), name: participant.name, amount });
-    if (Number(count.total) + 1 >= Number(booking.capacity)) {
-      await connection.query("UPDATE bookings SET status = 'terkonfirmasi' WHERE booking_id = :bookingId", { bookingId });
-    }
+    const splitIsFull = Number(count.total) + 1 >= Number(booking.capacity);
+    const nextStatus = splitIsFull ? 'menunggu_pembayaran' : 'patungan_berjalan';
+    if (splitIsFull) await connection.query("UPDATE bookings SET status = 'menunggu_pembayaran' WHERE booking_id = :bookingId", { bookingId });
     await connection.query(`INSERT INTO booking_logs (booking_id, changed_by_user_id, status, notes)
-      VALUES (:bookingId, :userId, :status, 'Peserta bergabung melalui papan patungan terbuka.')`,
-    { bookingId, userId: Number(req.user.id), status: Number(count.total) + 1 >= Number(booking.capacity) ? 'terkonfirmasi' : 'patungan_berjalan' });
+      VALUES (:bookingId, :userId, :status, :notes)`,
+    {
+      bookingId,
+      userId: Number(req.user.id),
+      status: nextStatus,
+      notes: splitIsFull
+        ? 'Kuota patungan penuh. Menunggu konfirmasi pembayaran dan verifikasi admin.'
+        : 'Peserta bergabung melalui papan patungan terbuka.'
+    });
     await connection.commit();
     res.status(201).json({ ok: true, bookingId, amount, platformFee: 1000 });
   } catch (error) {
@@ -407,6 +462,7 @@ app.get('/api/bookings', requireAuth, asyncRoute(async (req, res) => {
     : '';
   const [rows] = await pool.query(`SELECT b.booking_id id, b.spot_id spotId, s.spot_name spot, DATE_FORMAT(b.booking_date, '%Y-%m-%d') date,
     b.start_time startTime, b.end_time endTime, b.total_price total, b.booking_type type, b.status, b.split_code splitCode,
+    b.admin_note adminNote,
     EXISTS (SELECT 1 FROM spot_reviews r WHERE r.spot_id = b.spot_id AND r.user_id = b.user_id) reviewed
     FROM bookings b JOIN spots s ON s.spot_id = b.spot_id
     WHERE ${adminOrPartner ? '1 = 1' : 'b.user_id = :userId'}${scopedPartner} ORDER BY b.booking_date DESC, b.start_time`,
@@ -425,8 +481,58 @@ app.get('/api/bookings', requireAuth, asyncRoute(async (req, res) => {
   res.json(rows.map((row) => ({
     ...row,
     total: Number(row.total),
+    paymentMethod: paymentMethodFromNote(row.adminNote),
+    paymentStatus: paymentStatusFor(row.status, row.adminNote),
     participants: participantMap.get(Number(row.id)) || []
   })));
+}));
+
+app.patch('/api/bookings/:id/confirm-payment', requireAuth, asyncRoute(async (req, res) => {
+  const bookingId = Number(req.params.id);
+  const method = paymentMethodById.get(String(req.body.paymentMethod || ''));
+  if (!Number.isInteger(bookingId) || bookingId < 1 || !method) {
+    return res.status(400).json({ error: 'ID booking atau metode pembayaran tidak valid.' });
+  }
+  if (!method.configured) {
+    return res.status(409).json({ error: 'Tujuan pembayaran ini belum dikonfigurasi. Hubungi admin untuk detail pembayaran.' });
+  }
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [[booking]] = await connection.query(`SELECT booking_id id, user_id userId, status, admin_note adminNote
+      FROM bookings WHERE booking_id = :bookingId FOR UPDATE`, { bookingId });
+    if (!booking || Number(booking.userId) !== Number(req.user.id)) {
+      await connection.rollback();
+      return res.status(404).json({ error: 'Pesanan tidak ditemukan.' });
+    }
+    if (!['menunggu_pembayaran', 'patungan_berjalan'].includes(booking.status)) {
+      await connection.rollback();
+      return res.status(409).json({ error: 'Pembayaran hanya dapat dikonfirmasi untuk booking yang belum diproses atau dibatalkan.' });
+    }
+    const marker = `[Metode: ${method.label} - Menunggu Verifikasi Admin]`;
+    const currentNote = String(booking.adminNote || '');
+    const existingMethod = paymentMethodFromNote(currentNote);
+    if (existingMethod === method.label) {
+      await connection.commit();
+      return res.json({ ok: true, id: bookingId, paymentMethod: method.label, paymentStatus: 'awaiting_verification' });
+    }
+    const noteWithoutOldMethod = currentNote.replace(/\s*\[Metode:.*? - Menunggu Verifikasi Admin\]/gi, '').trim();
+    const updatedNote = [noteWithoutOldMethod, marker].filter(Boolean).join('\n');
+    await connection.query('UPDATE bookings SET admin_note = :adminNote WHERE booking_id = :bookingId',
+      { bookingId, adminNote: updatedNote });
+    await connection.query(`INSERT INTO booking_logs (booking_id, changed_by_user_id, status, notes)
+      VALUES (:bookingId, :userId, :status, :notes)`, {
+      bookingId, userId: Number(req.user.id), status: booking.status,
+      notes: `Pelanggan memilih ${method.label} dan mengirim konfirmasi pembayaran. Menunggu verifikasi admin.`
+    });
+    await connection.commit();
+    res.json({ ok: true, id: bookingId, paymentMethod: method.label, paymentStatus: 'awaiting_verification' });
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }));
 
 app.patch('/api/bookings/:id/cancel', requireAuth, asyncRoute(async (req, res) => {
@@ -630,7 +736,12 @@ app.get('/api/admin/bookings', requireAuth, requireRole('admin', 'mitra'), async
     JOIN mitra_owners m ON m.mitra_id = s.mitra_id
     WHERE 1 = 1${partnerScope}
     ORDER BY b.created_at DESC, b.booking_id DESC`, params);
-  res.json(rows.map((row) => ({ ...row, total: Number(row.total) })));
+  res.json(rows.map((row) => ({
+    ...row,
+    total: Number(row.total),
+    paymentMethod: paymentMethodFromNote(row.adminNote),
+    paymentStatus: paymentStatusFor(row.status, row.adminNote)
+  })));
 }));
 
 app.patch('/api/admin/bookings/:id/status', requireAuth, requireRole('admin', 'mitra'), asyncRoute(async (req, res) => {
@@ -645,7 +756,7 @@ app.patch('/api/admin/bookings/:id/status', requireAuth, requireRole('admin', 'm
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    const [[booking]] = await connection.query(`SELECT b.booking_id id, b.status, s.mitra_id partnerId
+    const [[booking]] = await connection.query(`SELECT b.booking_id id, b.status, b.admin_note adminNote, s.mitra_id partnerId
       FROM bookings b JOIN spots s ON s.spot_id = b.spot_id
       WHERE b.booking_id = :bookingId FOR UPDATE`, { bookingId });
     if (!booking) {
@@ -665,15 +776,18 @@ app.patch('/api/admin/bookings/:id/status', requireAuth, requireRole('admin', 'm
       await connection.rollback();
       return res.status(409).json({ error: 'Booking ini sudah diproses dan tidak dapat diubah lagi.' });
     }
-    const note = adminNote || `Booking dikonfirmasi oleh ${req.user.role === 'admin' ? 'Admin Super' : 'Admin Mitra'}.`;
-    await connection.query(`UPDATE bookings SET status = :status,
-      admin_note = CASE WHEN :adminNote = '' THEN admin_note ELSE :adminNote END
-      WHERE booking_id = :bookingId`, { bookingId, status, adminNote });
+    const roleLabel = req.user.role === 'admin' ? 'Admin Super' : 'Admin Mitra';
+    const note = status === 'terkonfirmasi'
+      ? `Pembayaran diverifikasi oleh ${roleLabel}.`
+      : `Booking dibatalkan oleh ${roleLabel}. Alasan: ${adminNote}`;
+    const updatedAdminNote = [String(booking.adminNote || '').trim(), note].filter(Boolean).join('\n');
+    await connection.query('UPDATE bookings SET status = :status, admin_note = :adminNote WHERE booking_id = :bookingId',
+      { bookingId, status, adminNote: updatedAdminNote });
     await connection.query(`INSERT INTO booking_logs (booking_id, changed_by_user_id, status, notes)
       VALUES (:bookingId, :userId, :status, :notes)`,
     { bookingId, userId: Number(req.user.id), status, notes: note });
     await connection.commit();
-    res.json({ ok: true, id: bookingId, status, adminNote: adminNote || null });
+    res.json({ ok: true, id: bookingId, status, adminNote: updatedAdminNote });
   } catch (error) {
     await connection.rollback();
     throw error;
@@ -687,23 +801,37 @@ app.get('/api/admin/summary', requireAuth, requireRole('admin', 'mitra'), asyncR
   let bookings;
   let partners;
   let recent;
+  let paidStats;
   if (req.user.role === 'mitra') {
     const [[owner]] = await pool.query('SELECT mitra_id id FROM mitra_owners WHERE user_id = :userId', { userId: req.user.id });
     if (!owner) return res.status(403).json({ error: 'Akun ini belum terhubung ke profil mitra.' });
     [[spots]] = await pool.query('SELECT COUNT(*) total FROM spots WHERE mitra_id = :id', { id: owner.id });
     [[bookings]] = await pool.query('SELECT COUNT(*) total FROM bookings b JOIN spots s ON s.spot_id = b.spot_id WHERE s.mitra_id = :id', { id: owner.id });
+    [[paidStats]] = await pool.query(`SELECT COUNT(*) paidBookings, COALESCE(SUM(b.total_price), 0) paidTotal
+      FROM bookings b JOIN spots s ON s.spot_id = b.spot_id
+      WHERE s.mitra_id = :id AND b.status IN ('terkonfirmasi', 'selesai')`, { id: owner.id });
     [[partners]] = await pool.query('SELECT COUNT(*) total FROM mitra_owners WHERE mitra_id = :id AND is_verified = 1', { id: owner.id });
     [recent] = await pool.query(`SELECT b.booking_id id, s.spot_name spot, DATE_FORMAT(b.booking_date, '%Y-%m-%d') date, b.status
       FROM bookings b JOIN spots s ON s.spot_id = b.spot_id WHERE s.mitra_id = :id ORDER BY b.created_at DESC LIMIT 6`, { id: owner.id });
   } else {
     [[spots]] = await pool.query('SELECT COUNT(*) total FROM spots');
     [[bookings]] = await pool.query('SELECT COUNT(*) total FROM bookings');
+    [[paidStats]] = await pool.query(`SELECT COUNT(*) paidBookings, COALESCE(SUM(total_price), 0) paidTotal
+      FROM bookings WHERE status IN ('terkonfirmasi', 'selesai')`);
     [[partners]] = await pool.query('SELECT COUNT(*) total FROM mitra_owners WHERE is_verified = 1');
     [recent] = await pool.query(`SELECT b.booking_id id, s.spot_name spot, DATE_FORMAT(b.booking_date, '%Y-%m-%d') date, b.status
       FROM bookings b JOIN spots s ON s.spot_id = b.spot_id ORDER BY b.created_at DESC LIMIT 6`);
   }
   const [[students]] = await pool.query("SELECT COUNT(*) total FROM users WHERE role = 'mahasiswa' AND nim_ktm_verified = 1");
-  res.json({ spots: spots.total, bookings: bookings.total, students: students.total, partners: partners.total, recent });
+  res.json({
+    spots: spots.total,
+    bookings: bookings.total,
+    paidBookings: Number(paidStats.paidBookings),
+    paidTotal: Number(paidStats.paidTotal),
+    students: students.total,
+    partners: partners.total,
+    recent
+  });
 }));
 
 app.post('/api/admin/spots', requireAuth, requireRole('admin', 'mitra'), asyncRoute(async (req, res) => {

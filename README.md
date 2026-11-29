@@ -15,7 +15,7 @@ Import `api/database/db_serumpunspot_babel.sql` once using MySQL Workbench, Heid
 cmd.exe /c "mysql -u root -p < api\database\db_serumpunspot_babel.sql"
 ```
 
-**Warning:** the SQL starts with `DROP DATABASE IF EXISTS db_serumpunspot_babel`. Importing it again deletes and recreates that database and its data. Back up any existing data first. The seed includes 13 application tables, 14 campus clusters, all seven categories, 25 sample spots, reviews, local SVG illustrations, and bookings for today/tomorrow.
+**Warning:** the SQL starts with `DROP DATABASE IF EXISTS db_serumpunspot_babel`. Importing it again deletes and recreates that database and its data. Back up any existing data first. The seed includes 13 application tables, 14 campus clusters, all seven categories, 25 sample spots, reviews, locally bundled spot photos, and bookings for today/tomorrow.
 
 The supplied seed data is demo data. Seeded demo accounts use `SerumpunDemo2026!` for email/password login; one-click demo login remains available by default for local development (`DEMO_MODE=true`). New customer registrations and logins use bcrypt-hashed passwords stored in MySQL. Demo sessions use signed JWTs and role guards for booking and admin endpoints. Set a private `JWT_SECRET` and disable demo login (`DEMO_MODE=false`) before exposing the service publicly.
 
@@ -51,6 +51,12 @@ npm.cmd run dev
 
 API: `http://localhost:4000`; health check: `http://localhost:4000/api/health`.
 
+### Configure payment destinations
+
+The checkout supports QRIS, five bank-transfer options, four e-wallets, and cash on location. Payment destinations are intentionally blank in `.env.example`; do not ask customers to transfer until the real merchant QRIS/rekening details are set in `api/.env`. Configure `PAYMENT_QRIS_DESTINATION` and its optional merchant/image fields, and the matching `PAYMENT_<BANK>_ACCOUNT` / `_NAME` or `PAYMENT_<WALLET>_NUMBER` / `_NAME` values. Incomplete methods are visibly marked as not configured and cannot be submitted as a payment confirmation. Cash on location remains available for DP arrangements with the admin.
+
+The WhatsApp contact defaults to `081367285893` (`ADMIN_WHATSAPP_NUMBER=6281367285893`). After a customer confirms a configured method, the API records it in `bookings.admin_note` and writes a `booking_logs` entry; the booking remains awaiting admin verification until an admin/mitra accepts it. This adds no database tables or columns and preserves the 13-table schema.
+
 ## Run the frontend
 
 In terminal 2:
@@ -78,8 +84,11 @@ Frontend: `http://localhost:5173`. To use another API host, set `VITE_API_URL` t
 - Open split-bill board with capacity tracking, per-person estimates, authenticated joining, booking history/e-voucher codes, cancellation while awaiting payment, and post-completion ratings.
 - Customer email/password registration and login with bcrypt hashes, optional campus cluster, and unique email validation.
 - Admin Super and partner-scoped booking activity, with transactional accept/cancel actions and booking-log audit notes.
+- Customer payment instructions with configurable QRIS/bank/e-wallet destinations, one-click copy, payment confirmation, WhatsApp deep link, and payment history access from Pesanan Saya.
+- Admin/mitra payment-method and verification badges, paid-booking/revenue totals, and 15-second booking-summary refresh.
+- Centered hero headline: “Your Spot, Your Activity” with “Whatever your plan, we've got the spot!”
 - Facility filters match normalized JSON boolean fields, aliases, text values, and high Wi-Fi review scores.
-- Compare up to three spots and category-specific local SVG artwork that works without remote image dependencies.
+- Compare up to three spots and category-specific local photography with offline fallbacks.
 - MySQL health, categories, campus clusters, spots, geo ads, vouchers, booking, and admin endpoints.
 
 ## Database notes
@@ -91,7 +100,8 @@ The sample regional polygons are simplified demonstration boundaries, not author
 ## API routes
 
 - `GET /api/health`, `/api/categories`, `/api/clusters`, `/api/regions`, `/api/spots`, `/api/spots/:id`, `/api/spots/:id/slots?date=YYYY-MM-DD`, `/api/spots/:id/availability`, `/api/ads`, `/api/vouchers`, `/api/splits`
+- Public: `GET /api/payment-methods`
 - `POST /api/demo-login`, `/api/auth/register`, `/api/auth/login`
-- Authenticated: `GET /api/bookings`, `POST /api/bookings`, `PATCH /api/bookings/:id/cancel`, `POST /api/spots/:id/reviews`, `POST /api/splits/:id/join`
+- Authenticated: `GET /api/bookings`, `POST /api/bookings`, `PATCH /api/bookings/:id/cancel`, `PATCH /api/bookings/:id/confirm-payment`, `POST /api/spots/:id/reviews`, `POST /api/splits/:id/join`
 - Admin/mitra: `GET /api/admin/summary`, `GET /api/admin/bookings`, `PATCH /api/admin/bookings/:id/status`, `POST /api/admin/spots`, `PATCH /api/admin/spots/:id`, `POST /api/admin/ads`, `POST /api/admin/walkins`
 - Admin-only: `GET /api/admin/partners`, `GET /api/admin/students`, `POST /api/admin/vouchers`, `PATCH /api/admin/categories/:id`, `PATCH /api/admin/partners/:id/verify`, `PATCH /api/admin/users/:id/verify`

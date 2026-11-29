@@ -6,8 +6,9 @@ import {
   Building, Building2, CalendarCheck, CalendarDays, Check, ChevronDown, CircleDot,
   CircleHelp, Clock3, Compass, Copy, Dumbbell, Filter, Gem, GitCompare,
   GraduationCap, Handshake, Home, LayoutDashboard, LocateFixed, LockKeyhole, Map,
-  MapPin, Menu, Mic, Pencil, Plus, RotateCw, Search, Shield, ShieldCheck, Sparkles,
-  Star, Store, Tags, Ticket, Trophy, Utensils, UserRound, Users, Volume2, Wifi, X
+  MapPin, Menu, Mic, Pencil, Plus, QrCode, Landmark, Wallet, Banknote, MessageCircle, CircleDollarSign,
+  RotateCw, Search, Shield, ShieldCheck, Sparkles, Star, Store, Tags, Ticket, Trophy,
+  Utensils, UserRound, Users, Volume2, Wifi, X
 } from 'lucide-react';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
@@ -95,6 +96,7 @@ function App() {
   });
   const [loginOpen, setLoginOpen] = useState(false);
   const [bookingSpot, setBookingSpot] = useState(null);
+  const [paymentBooking, setPaymentBooking] = useState(null);
   const [pendingSpot, setPendingSpot] = useState(null);
   const [detailSpot, setDetailSpot] = useState(null);
   const [bookingType, setBookingType] = useState('reguler');
@@ -155,6 +157,32 @@ function App() {
     try { setBookingRows(await request('/bookings')); }
     catch (loadError) { setError(loadError.message); }
   }
+
+  async function confirmPayment(bookingId, paymentMethod) {
+    const result = await request(`/bookings/${bookingId}/confirm-payment`, {
+      method: 'PATCH',
+      body: JSON.stringify({ paymentMethod })
+    });
+    await loadBookings();
+    setNotice('Konfirmasi pembayaran tersimpan. WhatsApp admin siap dibuka.');
+    return result;
+  }
+
+  useEffect(() => {
+    if (!user || !['admin', 'mitra'].includes(user.role) || page !== 'admin') return undefined;
+    const intervalId = window.setInterval(() => {
+      Promise.all([request('/admin/summary'), request('/admin/bookings')])
+        .then(([summary, rows]) => { setAdminSummary(summary); setBookingRows(rows); })
+        .catch((refreshError) => setError(refreshError.message));
+    }, 15000);
+    return () => window.clearInterval(intervalId);
+  }, [page, user?.id, user?.role]);
+
+  useEffect(() => {
+    if (!user || page !== 'bookings') return undefined;
+    const intervalId = window.setInterval(() => request('/bookings').then(setBookingRows).catch((refreshError) => setError(refreshError.message)), 15000);
+    return () => window.clearInterval(intervalId);
+  }, [page, user?.id]);
 
   async function loadSplits() {
     try { setSplitRows(await request('/splits')); }
@@ -319,16 +347,23 @@ function App() {
       return;
     }
     try {
+      const endTime = `${String((Number(bookingTime.slice(0, 2)) + duration) % 24).padStart(2, '0')}:${bookingTime.slice(3)}`;
       const result = await request('/bookings', {
         method: 'POST',
         body: JSON.stringify({
           userId: user.id, spotId: bookingSpot.id, date: bookingDate, startTime: bookingTime,
-          endTime: `${String((Number(bookingTime.slice(0, 2)) + duration) % 24).padStart(2, '0')}:${bookingTime.slice(3)}`,
+          endTime,
           type: bookingType, addonIds: bookingAddonIds
         })
       });
-      setBookingMessage(`Booking #${result.id} berhasil dibuat${result.splitCode ? ` · Kode patungan ${result.splitCode}` : ''}.`);
-      setNotice('Jadwal berhasil dipesan.');
+      setPaymentBooking({
+        id: result.id, spot: bookingSpot.name, date: bookingDate, startTime: bookingTime,
+        endTime, total: result.total, type: bookingType, splitCode: result.splitCode,
+        status: result.status, paymentStatus: 'waiting'
+      });
+      setBookingSpot(null);
+      setBookingMessage('');
+      setNotice('Jadwal berhasil dipesan. Lanjutkan ke instruksi pembayaran.');
       await Promise.all([loadCore(), loadBookings(), loadSplits()]);
     } catch (bookingError) { setBookingMessage(bookingError.message); }
   }
@@ -505,6 +540,7 @@ function App() {
       {page === 'bookings' && <BookingsPage
         rows={bookingRows} user={user} onLogin={() => setLoginOpen(true)} onCancel={cancelBooking}
         reviewDrafts={reviewDrafts} setReviewDrafts={setReviewDrafts} onReview={submitReview}
+        onOpenPayment={setPaymentBooking}
       />}
       {page === 'admin' && <AdminPage
         summary={adminSummary} bookings={bookingRows} categoriesData={categoriesData}
@@ -531,6 +567,10 @@ function App() {
         message={bookingMessage} onJoinSplit={joinSplit} user={user}
         ads={ads} addonIds={bookingAddonIds} setAddonIds={setBookingAddonIds}
       />}
+      {paymentBooking && <PaymentModal
+        booking={paymentBooking} user={user} onClose={() => setPaymentBooking(null)}
+        onConfirm={confirmPayment}
+      />}
       {compareOpen && <CompareModal
         spots={spots.filter((spot) => compareIds.includes(Number(spot.id)))}
         cluster={clusters.find((item) => Number(item.id) === Number(campus)) || clusters[0]}
@@ -547,8 +587,8 @@ function HomePage(props) {
       <div className="hero-decor decor-one" /><div className="hero-decor decor-two" />
       <div className="hero-inner">
         <div className="hero-copy">
-          <h1>Semua ruang,<br /><span>satu peta.</span></h1>
-          <p>Temukan tempat untuk bergerak, berkarya, rapat, dan menjelajah. Semuanya dekat denganmu.</p>
+          <h1>Your Spot, Your Activity</h1>
+          <p>Whatever your plan, we've got the spot!</p>
         </div>
         <div className="search-widget">
           <div className="search-tabs" role="tablist">
@@ -709,15 +749,33 @@ function PromosPage({ vouchers, ads, copyPromo }) {
   })}</div></main>;
 }
 
-function BookingsPage({ rows, user, onLogin, onCancel, reviewDrafts, setReviewDrafts, onReview }) {
+function PaymentStatusBadge({ row }) {
+  const paymentStatus = row.paymentStatus || (
+    ['terkonfirmasi', 'selesai'].includes(row.status) ? 'paid' :
+      row.status === 'dibatalkan' ? 'cancelled' :
+        row.status === 'patungan_berjalan' ? 'split_open' : 'waiting'
+  );
+  const labels = {
+    paid: 'Sudah Dibayar / Terkonfirmasi',
+    awaiting_verification: `Menunggu Verifikasi Bayar${row.paymentMethod ? ` · ${row.paymentMethod}` : ''}`,
+    split_open: 'Patungan Berjalan',
+    cancelled: 'Dibatalkan',
+    waiting: 'Menunggu Pembayaran'
+  };
+  return <span className={`payment-status-badge ${paymentStatus}`}>{labels[paymentStatus] || labels.waiting}</span>;
+}
+
+function BookingsPage({ rows, user, onLogin, onCancel, reviewDrafts, setReviewDrafts, onReview, onOpenPayment }) {
   if (!user) return <main className="content-wrap interior-page"><EmptyState title="Masuk untuk melihat pesananmu" detail="Semua jadwal dan kode patunganmu ada di sini." action={<button className="primary-button" onClick={onLogin}>Masuk sekarang</button>} /></main>;
   return <main className="content-wrap interior-page"><div className="page-intro"><span className="section-kicker">AKTIVITASMU</span><h1>Pesanan & jadwal</h1><p>Tiket digital, status pembayaran, anggota patungan, dan riwayat booking.</p></div><div className="booking-table">{rows.map((row) => {
     const draft = reviewDrafts[row.spotId] || { rating: 5, wifiScore: 5, comment: '' };
     return <article className="booking-row booking-ticket" key={row.id}>
       <div className="booking-row-icon"><Ticket size={17} /></div>
       <div className="booking-row-main"><b>{row.spot}</b><span>{String(row.date).slice(0, 10)} · {String(row.startTime).slice(0, 5)}–{String(row.endTime).slice(0, 5)}</span><small>E-Voucher SerumpunSpot · SRMP-{String(row.id).padStart(6, '0')}</small></div>
-      <span className={`status-tag ${row.status}`}>{row.status.replaceAll('_', ' ')}</span><b>{money(row.total)}</b>
+      <PaymentStatusBadge row={row} /><b>{money(row.total)}</b>
+      {row.paymentMethod && <small className="booking-payment-method">Metode pembayaran: {row.paymentMethod}</small>}
       {row.splitCode && <div className="booking-extras"><b>Kode patungan: {row.splitCode}</b><span>{row.participants.length} anggota · pembayaran per peserta tercatat terpisah</span>{row.participants.map((participant, index) => <small key={`${row.id}-${index}`}>{participant.name} · {money(participant.amount)} + {money(participant.platformFee)} layanan · {participant.paymentStatus}</small>)}</div>}
+      {row.status !== 'dibatalkan' && <button className="payment-details-button" onClick={() => onOpenPayment(row)}><CircleDollarSign size={15} /> Rincian pembayaran</button>}
       {row.status === 'menunggu_pembayaran' && <button className="cancel-booking" onClick={() => onCancel(row.id)}>Batalkan pesanan</button>}
       {row.status === 'selesai' && !row.reviewed && <form className="review-form" onSubmit={(event) => { event.preventDefault(); onReview(row.spotId); }}>
         <b>Tulis ulasan pengalamanmu</b>
@@ -728,6 +786,141 @@ function BookingsPage({ rows, user, onLogin, onCancel, reviewDrafts, setReviewDr
       {row.reviewed && row.status === 'selesai' && <small className="review-sent">Ulasan sudah dikirim. Terima kasih!</small>}
     </article>;
   })}{!rows.length && <EmptyState title="Belum ada pesanan" detail="Yuk temukan ruang untuk kegiatanmu berikutnya." />}</div></main>;
+}
+
+async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const input = document.createElement('textarea');
+  input.value = text;
+  input.setAttribute('readonly', '');
+  input.style.position = 'fixed';
+  input.style.opacity = '0';
+  document.body.appendChild(input);
+  input.select();
+  const copied = document.execCommand('copy');
+  input.remove();
+  if (!copied) throw new Error('Clipboard tidak tersedia di browser ini.');
+}
+
+function PaymentModal({ booking, user, onClose, onConfirm }) {
+  const [methods, setMethods] = useState([]);
+  const [adminWhatsappNumber, setAdminWhatsappNumber] = useState('6281367285893');
+  const [selectedId, setSelectedId] = useState('qris');
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [whatsappUrl, setWhatsappUrl] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [confirmed, setConfirmed] = useState(booking.paymentStatus === 'awaiting_verification');
+  const alreadyPaid = ['terkonfirmasi', 'selesai'].includes(booking.status);
+  const selectedMethod = methods.find((method) => method.id === selectedId);
+  const displayWhatsappNumber = adminWhatsappNumber.startsWith('62') ? `0${adminWhatsappNumber.slice(2)}` : adminWhatsappNumber;
+  const groups = [
+    { title: 'QRIS All Payment', ids: ['qris'], Icon: QrCode },
+    { title: 'Transfer Bank', ids: ['bank_bca', 'bank_bri', 'bank_bni', 'bank_mandiri', 'bank_sumselbabel'], Icon: Landmark },
+    { title: 'E-Wallet', ids: ['wallet_dana', 'wallet_ovo', 'wallet_gopay', 'wallet_shopeepay'], Icon: Wallet },
+    { title: 'Bayar di Tempat', ids: ['cash'], Icon: Banknote }
+  ];
+  useEffect(() => {
+    request('/payment-methods').then((result) => {
+      setMethods(result.methods);
+      setAdminWhatsappNumber(result.adminWhatsappNumber || '6281367285893');
+      const previousMethod = result.methods.find((method) => method.label === booking.paymentMethod);
+      if (previousMethod) setSelectedId(previousMethod.id);
+      else if (!result.methods.some((method) => method.id === 'qris')) setSelectedId(result.methods[0]?.id || '');
+    }).catch((loadError) => setError(loadError.message));
+  }, [booking.id, booking.paymentMethod]);
+  function paymentMessage(method) {
+    return [
+      'Halo Admin SerumpunSpot, saya ingin konfirmasi pembayaran booking:',
+      `- Kode Booking: #${booking.id}`,
+      `- Nama Pemesan: ${user?.name || 'Pelanggan SerumpunSpot'}`,
+      `- Tempat: ${booking.spot}`,
+      `- Jadwal: ${String(booking.date).slice(0, 10)}, ${String(booking.startTime).slice(0, 5)} - ${String(booking.endTime).slice(0, 5)}`,
+      `- Total Bayar: ${money(booking.total)}`,
+      `- Metode Bayar: ${method.label}`,
+      'Mohon segera diverifikasi ya, terima kasih.'
+    ].join('\n');
+  }
+  async function copyValue(value, label) {
+    try {
+      await copyText(value);
+      setMessage(`${label} berhasil disalin.`);
+      setError('');
+    } catch (copyError) { setError(copyError.message); }
+  }
+  async function submitPayment() {
+    if (!selectedMethod) return;
+    const pendingWindow = window.open('about:blank', '_blank');
+    setSubmitting(true);
+    setError('');
+    try {
+      await onConfirm(booking.id, selectedMethod.id);
+      setConfirmed(true);
+      const url = `https://wa.me/${adminWhatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(paymentMessage(selectedMethod))}`;
+      setWhatsappUrl(url);
+      if (pendingWindow && !pendingWindow.closed) {
+        pendingWindow.opener = null;
+        pendingWindow.location.href = url;
+      }
+      setMessage('Konfirmasi pembayaran tersimpan. Kirim pesan WhatsApp kepada admin untuk verifikasi.');
+    } catch (confirmError) {
+      if (pendingWindow && !pendingWindow.closed) pendingWindow.close();
+      setError(confirmError.message);
+    } finally { setSubmitting(false); }
+  }
+  const whatsappAskLink = `https://wa.me/${adminWhatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Halo Admin SerumpunSpot, mohon informasi tujuan pembayaran untuk booking #${booking.id} (${booking.spot}).`)}`;
+  const statusRow = { ...booking, paymentStatus: confirmed ? 'awaiting_verification' : booking.paymentStatus };
+  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <section className="payment-modal" aria-labelledby="payment-title">
+      <button className="modal-close" onClick={onClose}><X size={19} /></button>
+      <span className="section-kicker">INSTRUKSI PEMBAYARAN</span><h2 id="payment-title">Selesaikan pesananmu</h2>
+      <div className="payment-receipt">
+        <div><small>KODE BOOKING / E-VOUCHER</small><b>SRMP-{String(booking.id).padStart(6, '0')}</b></div>
+        <div><small>TEMPAT & JADWAL</small><b>{booking.spot}</b><span>{String(booking.date).slice(0, 10)} · {String(booking.startTime).slice(0, 5)}–{String(booking.endTime).slice(0, 5)}</span></div>
+        <div><small>METODE BOOKING</small><b>{booking.type === 'patungan_mahasiswa' ? 'Patungan Mahasiswa' : 'Reguler'}</b></div>
+        <div className="payment-total"><small>TOTAL TAGIHAN</small><b>{money(booking.total)}</b></div>
+      </div>
+      <PaymentStatusBadge row={statusRow} />
+      {(confirmed ? selectedMethod?.label : booking.paymentMethod) && <span className="payment-method-tag">Metode dipilih: {confirmed ? selectedMethod?.label : booking.paymentMethod}</span>}
+      <h3>Pilih metode pembayaran</h3>
+      {error && <p className="error-message">{error}</p>}
+      <div className="payment-method-groups">
+        {groups.map((group) => {
+          const Icon = group.Icon;
+          const groupMethods = group.ids.map((id) => methods.find((method) => method.id === id)).filter(Boolean);
+          if (!groupMethods.length) return null;
+          return <section className="payment-method-group" key={group.title}>
+            <h4><span><Icon size={16} /></span>{group.title}</h4>
+            {groupMethods.map((method) => {
+              const destination = [method.destination, method.accountName && `a.n. ${method.accountName}`].filter(Boolean).join(' · ');
+              const details = method.configured
+                ? [method.description, destination].filter(Boolean).join(' · ')
+                : `${method.description} Tujuan belum diatur; hubungi admin melalui WhatsApp.`;
+              return <div className={`payment-method-option ${selectedId === method.id ? 'selected' : ''}`} key={method.id}>
+                <label><input type="radio" name="payment-method" value={method.id} checked={selectedId === method.id} onChange={() => { setSelectedId(method.id); setMessage(''); }} /><span><b>{method.label}</b><small>{details}</small></span></label>
+                {method.imageUrl && method.configured && <img className="qris-image" src={method.imageUrl} alt="QRIS pembayaran SerumpunSpot" onError={(event) => { event.currentTarget.hidden = true; }} />}
+                <button className="copy-destination" disabled={!method.configured || !destination} onClick={() => copyValue(destination, 'Tujuan pembayaran')}><Copy size={13} /> Salin</button>
+              </div>;
+            })}
+          </section>;
+        })}
+      </div>
+      {message && <p className="success-message">{message}</p>}
+      <div className="payment-modal-actions">
+        {alreadyPaid
+          ? <p className="success-message"><BadgeCheck size={14} /> Pembayaran telah dikonfirmasi oleh pengelola.</p>
+          : selectedMethod?.configured
+            ? <button className="primary-button" disabled={submitting || !selectedMethod} onClick={submitPayment}>{submitting ? 'Menyimpan konfirmasi...' : 'Saya Sudah Membayar / Konfirmasi ke Admin'} <MessageCircle size={16} /></button>
+            : <a className="primary-button" href={whatsappAskLink} target="_blank" rel="noreferrer">Minta detail pembayaran <MessageCircle size={16} /></a>}
+        {whatsappUrl && <a className="whatsapp-send-button" href={whatsappUrl} target="_blank" rel="noreferrer">Kirim Bukti ke WhatsApp Admin ({displayWhatsappNumber}) <MessageCircle size={14} /></a>}
+        <button className="outline-button" disabled={!selectedMethod} onClick={() => selectedMethod && copyValue(paymentMessage(selectedMethod), 'Pesan konfirmasi')}><Copy size={14} /> Salin Pesan Konfirmasi</button>
+      </div>
+      <a className="payment-contact-link" href={whatsappAskLink} target="_blank" rel="noreferrer">Butuh bantuan? Hubungi Admin SerumpunSpot ({displayWhatsappNumber})</a>
+    </section>
+  </div>;
 }
 
 function SplitBoard({ rows, user, onJoin, onLogin }) {
@@ -772,8 +965,9 @@ function BookingActivityList({ bookings, onUpdateBooking, limit }) {
       <div className="booking-activity-main"><b>{row.customerName || 'Pelanggan'}</b><span>{row.customerEmail}{row.customerPhone ? ` · ${row.customerPhone}` : ''}</span><small>{row.spot} · {row.partner}</small></div>
       <div className="booking-activity-time"><b>{String(row.date).slice(0, 10)}</b><span>{String(row.startTime).slice(0, 5)}–{String(row.endTime).slice(0, 5)} · {row.type === 'patungan_mahasiswa' ? 'Patungan' : 'Reguler'}</span><strong>{money(row.total)}</strong></div>
       <span className={`status-tag ${row.status}`}>{row.status?.replaceAll('_', ' ')}</span>
+      <div className="booking-payment-info"><PaymentStatusBadge row={row} />{row.paymentMethod && <small>Metode: {row.paymentMethod}</small>}</div>
       <div className="booking-activity-actions">
-        {['menunggu_pembayaran', 'patungan_berjalan'].includes(row.status) && <button className="booking-accept" onClick={() => onUpdateBooking(row.id, 'terkonfirmasi')}><Check size={14} /> Accept / Konfirmasi</button>}
+        {['menunggu_pembayaran', 'patungan_berjalan'].includes(row.status) && <button className="booking-accept" onClick={() => onUpdateBooking(row.id, 'terkonfirmasi')}><Check size={14} /> Terima / Konfirmasi Lunas</button>}
         {['menunggu_pembayaran', 'patungan_berjalan', 'terkonfirmasi'].includes(row.status) ?
           <button className="booking-reject" onClick={() => onUpdateBooking(row.id, 'dibatalkan')}><X size={14} /> Cancel / Batalkan</button>
           : <small>{row.adminNote || 'Tidak ada catatan admin.'}</small>}
@@ -815,7 +1009,7 @@ function AdminPage({ summary, bookings, categoriesData, clusters, spots, ads, vo
     {panel === 'partners' && <div className="admin-panel"><div className="panel-title"><div><h3>Verifikasi mitra</h3><p>Periksa status pengelola tempat yang terdaftar.</p></div></div>{partners.map((partner) => <div className="partner-row" key={partner.id}><div className="partner-avatar"><Store size={17} /></div><div><b>{partner.business}</b><span>{partner.email}</span></div><span className={partner.verified ? 'verified-tag' : 'pending-tag'}>{partner.verified ? 'Terverifikasi' : 'Menunggu verifikasi'}</span><button className="outline-button" onClick={() => verifyPartner(partner.id, !partner.verified)}>{partner.verified ? 'Batalkan' : 'Verifikasi'}</button></div>)}</div>}
     {panel === 'students' && <div className="admin-panel"><div className="panel-title"><div><h3>Verifikasi KTM mahasiswa</h3><p>Kelola akses promo khusus KTM dan poin mahasiswa.</p></div></div>{students.map((student) => <div className="partner-row" key={student.id}><div className="partner-avatar"><GraduationCap size={17} /></div><div><b>{student.name}</b><span>{student.email} · {student.points} poin</span></div><span className={student.verified ? 'verified-tag' : 'pending-tag'}>{student.verified ? 'Terverifikasi' : 'Belum diverifikasi'}</span><button className="outline-button" onClick={() => verifyStudent(student.id, !student.verified)}>{student.verified ? 'Batalkan' : 'Verifikasi'}</button></div>)}</div>}
     {panel === 'vouchers' && <div className="admin-panel"><div className="panel-title"><div><h3>Manajemen voucher</h3><p>Atur penawaran promo merchant dan kuota penukaran.</p></div></div><form className="spot-form" onSubmit={onCreateVoucher}><div className="form-grid"><label>Merchant<input name="merchant" required placeholder="Nama merchant" /></label><label>Judul voucher<input name="title" required placeholder="Judul promo" /></label><label>Poin diperlukan<input name="points" type="number" min="0" defaultValue="0" /></label><label>Kuota<input name="quota" type="number" min="0" defaultValue="50" /></label><label className="checkbox-label"><input name="ktmOnly" type="checkbox" defaultChecked /> Khusus KTM</label></div><button className="primary-button" type="submit">Tambah voucher <Plus size={15} /></button></form><div className="admin-voucher-list">{vouchers.map((voucher) => <div key={voucher.id}><b>{voucher.title}</b><span>{voucher.merchant} · {voucher.quota} kuota · {voucher.points} poin</span></div>)}</div></div>}
-    {panel === 'bookings' && <><div className="admin-panel"><div className="panel-title"><div><h3>Kunci jadwal walk-in</h3><p>Jadwal yang sudah diambil langsung di lokasi tidak akan menerima booking online.</p></div></div><form className="spot-form" onSubmit={onCreateWalkin}><div className="form-grid"><label>Tempat<select name="spotId" required>{spots.map((spot) => <option key={spot.id} value={spot.id}>{spot.name}</option>)}</select></label><label>Tanggal<input name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label><label>Mulai<input name="startTime" type="time" defaultValue="18:00" required /></label><label>Selesai<input name="endTime" type="time" defaultValue="19:00" required /></label></div><button className="primary-button" type="submit">Kunci jadwal <ShieldCheck size={15} /></button></form></div><div className="admin-panel"><div className="panel-title"><div><h3>Semua pemesanan</h3><p>Riwayat lengkap pelanggan, kontak, jadwal, harga, status, dan catatan admin.</p></div></div><BookingActivityList bookings={bookings} onUpdateBooking={onUpdateBooking} /></div></>}
+    {panel === 'bookings' && <><div className="payment-revenue-summary"><article><span><CircleDollarSign size={17} /></span><small>Pemasukan terkonfirmasi</small><b>{money(summary?.paidTotal || 0)}</b></article><article><span><BadgeCheck size={17} /></span><small>Booking sudah dibayar</small><b>{summary?.paidBookings ?? 0}</b></article></div><div className="admin-panel"><div className="panel-title"><div><h3>Kunci jadwal walk-in</h3><p>Jadwal yang sudah diambil langsung di lokasi tidak akan menerima booking online.</p></div></div><form className="spot-form" onSubmit={onCreateWalkin}><div className="form-grid"><label>Tempat<select name="spotId" required>{spots.map((spot) => <option key={spot.id} value={spot.id}>{spot.name}</option>)}</select></label><label>Tanggal<input name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label><label>Mulai<input name="startTime" type="time" defaultValue="18:00" required /></label><label>Selesai<input name="endTime" type="time" defaultValue="19:00" required /></label></div><button className="primary-button" type="submit">Kunci jadwal <ShieldCheck size={15} /></button></form></div><div className="admin-panel"><div className="panel-title"><div><h3>Semua pemesanan</h3><p>Riwayat lengkap pelanggan, kontak, jadwal, harga, status pembayaran, dan catatan admin.</p></div></div><BookingActivityList bookings={bookings} onUpdateBooking={onUpdateBooking} /></div></>}
   </section></main>;
 }
 
