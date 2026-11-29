@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { pool, testConnection } from './db.js';
 
 const app = express();
@@ -21,7 +22,39 @@ const isValidDate = (value) => {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 };
 const jwtSecret = process.env.JWT_SECRET || 'local-development-secret-change-before-deploying';
+const qrEncryptionKey = createHash('sha256').update(process.env.QR_SECRET || jwtSecret).digest();
 const adminWhatsappNumber = process.env.ADMIN_WHATSAPP_NUMBER || '6281367285893';
+function createCheckInToken(booking) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', qrEncryptionKey, iv);
+  const payload = JSON.stringify({
+    bookingId: Number(booking.id),
+    voucherCode: `SRMP-${String(booking.id).padStart(6, '0')}`,
+    userId: Number(booking.userId),
+    customerName: booking.customerName,
+    spotId: Number(booking.spotId),
+    date: booking.date,
+    startTime: String(booking.startTime).slice(0, 5),
+    endTime: String(booking.endTime).slice(0, 5),
+    nonce: randomBytes(16).toString('hex')
+  });
+  const ciphertext = Buffer.concat([cipher.update(payload, 'utf8'), cipher.final()]);
+  return `SRMPQR1.${iv.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}.${ciphertext.toString('base64url')}`;
+}
+
+function decryptCheckInToken(token) {
+  const [version, encodedIv, encodedTag, encodedPayload, ...rest] = String(token).split('.');
+  if (version !== 'SRMPQR1' || !encodedIv || !encodedTag || !encodedPayload || rest.length) {
+    throw new Error('QR check-in tidak valid.');
+  }
+  const decipher = createDecipheriv('aes-256-gcm', qrEncryptionKey, Buffer.from(encodedIv, 'base64url'));
+  decipher.setAuthTag(Buffer.from(encodedTag, 'base64url'));
+  const plaintext = Buffer.concat([
+    decipher.update(Buffer.from(encodedPayload, 'base64url')),
+    decipher.final()
+  ]).toString('utf8');
+  return JSON.parse(plaintext);
+}
 const configuredPaymentMethods = [
   {
     id: 'qris', group: 'QRIS', label: 'QRIS All Payment',
@@ -226,7 +259,8 @@ app.get('/api/spots', asyncRoute(async (req, res) => {
       ? date
       : (await pool.query('SELECT DATE_FORMAT(CURRENT_DATE, "%Y-%m-%d") today'))[0][0].today;
     const [booked] = await pool.query(`SELECT spot_id spotId, start_time startTime, end_time endTime
-      FROM bookings WHERE booking_date = :date AND status NOT IN ('dibatalkan', 'selesai')
+      FROM bookings WHERE booking_date = :date
+      AND status <> 'dibatalkan' AND (status <> 'selesai' OR booking_date >= CURRENT_DATE)
       AND spot_id IN (:spotIds)`, { date: targetDate, spotIds: result.map((spot) => Number(spot.id)) });
     const [[clock]] = await pool.query('SELECT DATE_FORMAT(CURRENT_DATE, "%Y-%m-%d") today, TIME_FORMAT(CURRENT_TIME, "%H:%i") currentTime');
     const toMinutes = (value) => Number(String(value).slice(0, 2)) * 60 + Number(String(value).slice(3, 5));
@@ -252,7 +286,8 @@ app.get('/api/spots/:id', asyncRoute(async (req, res) => {
 async function getSlotStatuses(spotId, date) {
   const [bookings] = await pool.query(`SELECT booking_id id, start_time startTime, end_time endTime,
     booking_type type, status, split_code splitCode FROM bookings
-    WHERE spot_id = :spotId AND booking_date = :date AND status NOT IN ('dibatalkan', 'selesai')`,
+    WHERE spot_id = :spotId AND booking_date = :date
+      AND status <> 'dibatalkan' AND (status <> 'selesai' OR booking_date >= CURRENT_DATE)`,
   { spotId, date });
   const [[clock]] = await pool.query('SELECT DATE_FORMAT(CURRENT_DATE, "%Y-%m-%d") today, TIME_FORMAT(CURRENT_TIME, "%H:%i") currentTime');
   const toMinutes = (time) => Number(String(time).slice(0, 2)) * 60 + Number(String(time).slice(3, 5));
@@ -460,11 +495,15 @@ app.get('/api/bookings', requireAuth, asyncRoute(async (req, res) => {
   const scopedPartner = req.user.role === 'mitra'
     ? ' AND s.mitra_id = (SELECT mitra_id FROM mitra_owners WHERE user_id = :userId)'
     : '';
-  const [rows] = await pool.query(`SELECT b.booking_id id, b.spot_id spotId, s.spot_name spot, DATE_FORMAT(b.booking_date, '%Y-%m-%d') date,
+  const [rows] = await pool.query(`SELECT b.booking_id id, b.user_id userId, u.full_name customerName,
+    b.spot_id spotId, s.spot_name spot, s.category_id categoryId, c.category_name category,
+    (SELECT image_path FROM spot_images WHERE spot_id = s.spot_id ORDER BY image_id LIMIT 1) imagePath,
+    DATE_FORMAT(b.booking_date, '%Y-%m-%d') date,
     b.start_time startTime, b.end_time endTime, b.total_price total, b.booking_type type, b.status, b.split_code splitCode,
     b.admin_note adminNote,
     EXISTS (SELECT 1 FROM spot_reviews r WHERE r.spot_id = b.spot_id AND r.user_id = b.user_id) reviewed
-    FROM bookings b JOIN spots s ON s.spot_id = b.spot_id
+    FROM bookings b JOIN users u ON u.user_id = b.user_id
+    JOIN spots s ON s.spot_id = b.spot_id JOIN categories c ON c.category_id = s.category_id
     WHERE ${adminOrPartner ? '1 = 1' : 'b.user_id = :userId'}${scopedPartner} ORDER BY b.booking_date DESC, b.start_time`,
     { userId });
   if (!rows.length) return res.json([]);
@@ -483,7 +522,8 @@ app.get('/api/bookings', requireAuth, asyncRoute(async (req, res) => {
     total: Number(row.total),
     paymentMethod: paymentMethodFromNote(row.adminNote),
     paymentStatus: paymentStatusFor(row.status, row.adminNote),
-    participants: participantMap.get(Number(row.id)) || []
+    participants: participantMap.get(Number(row.id)) || [],
+    checkInToken: !adminOrPartner && row.status === 'terkonfirmasi' ? createCheckInToken(row) : null
   })));
 }));
 
@@ -608,7 +648,8 @@ app.post('/api/admin/walkins', requireAuth, requireRole('admin', 'mitra'), async
       return res.status(403).json({ error: 'Mitra hanya dapat mengunci jadwal untuk spot miliknya.' });
     }
     const [[conflict]] = await connection.query(`SELECT booking_id FROM bookings WHERE spot_id = :spotId
-      AND booking_date = :date AND status NOT IN ('dibatalkan', 'selesai')
+      AND booking_date = :date AND status <> 'dibatalkan'
+      AND (status <> 'selesai' OR booking_date >= CURRENT_DATE)
       AND start_time < :endTime AND end_time > :startTime LIMIT 1`,
       { spotId: Number(spotId), date, startTime, endTime });
     if (conflict) {
@@ -664,7 +705,8 @@ app.post('/api/bookings', requireAuth, asyncRoute(async (req, res) => {
       return res.status(400).json({ error: 'Tempat ini tidak mendukung patungan terbuka.' });
     }
     const [[conflict]] = await connection.query(`SELECT booking_id FROM bookings WHERE spot_id = :spotId
-      AND booking_date = :date AND status NOT IN ('dibatalkan', 'selesai')
+      AND booking_date = :date AND status <> 'dibatalkan'
+      AND (status <> 'selesai' OR booking_date >= CURRENT_DATE)
       AND start_time < :endTime AND end_time > :startTime LIMIT 1`,
       { spotId: Number(spotId), date, startTime, endTime });
     if (conflict) {
@@ -788,6 +830,97 @@ app.patch('/api/admin/bookings/:id/status', requireAuth, requireRole('admin', 'm
     { bookingId, userId: Number(req.user.id), status, notes: note });
     await connection.commit();
     res.json({ ok: true, id: bookingId, status, adminNote: updatedAdminNote });
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}));
+
+app.post('/api/admin/bookings/check-in', requireAuth, requireRole('admin', 'mitra'), asyncRoute(async (req, res) => {
+  const token = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+  const voucherCode = typeof req.body.voucherCode === 'string' ? req.body.voucherCode.trim().toUpperCase() : '';
+  let payload = null;
+  let bookingId = 0;
+  if (token) {
+    try {
+      payload = decryptCheckInToken(token);
+    } catch {
+      return res.status(400).json({ error: 'QR check-in tidak valid atau rusak.' });
+    }
+    bookingId = Number(payload.bookingId);
+  } else {
+    const match = voucherCode.match(/^SRMP-(\d{6})$/);
+    if (!match) return res.status(400).json({ error: 'Masukkan QR atau kode E-Voucher SRMP-000000 yang valid.' });
+    bookingId = Number(match[1]);
+  }
+  if (!Number.isSafeInteger(bookingId) || bookingId < 1) {
+    return res.status(400).json({ error: 'QR check-in tidak memuat booking yang valid.' });
+  }
+
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [[booking]] = await connection.query(`SELECT b.booking_id id, b.user_id userId, u.full_name customerName,
+      b.spot_id spotId, s.spot_name spot, s.mitra_id partnerId,
+      DATE_FORMAT(b.booking_date, '%Y-%m-%d') date, TIME_FORMAT(b.start_time, '%H:%i') startTime,
+      TIME_FORMAT(b.end_time, '%H:%i') endTime, b.status
+      FROM bookings b JOIN users u ON u.user_id = b.user_id
+      JOIN spots s ON s.spot_id = b.spot_id
+      WHERE b.booking_id = :bookingId FOR UPDATE`, { bookingId });
+    if (!booking) {
+      await connection.rollback();
+      return res.status(404).json({ error: 'Booking untuk QR ini tidak ditemukan.' });
+    }
+    if (req.user.role === 'mitra') {
+      const [[owner]] = await connection.query('SELECT mitra_id id FROM mitra_owners WHERE user_id = :userId', { userId: req.user.id });
+      if (!owner || Number(owner.id) !== Number(booking.partnerId)) {
+        await connection.rollback();
+        return res.status(403).json({ error: 'Mitra hanya dapat memverifikasi QR untuk spot miliknya.' });
+      }
+    }
+    const expectedCode = `SRMP-${String(booking.id).padStart(6, '0')}`;
+    if (payload && (
+      Number(payload.userId) !== Number(booking.userId) ||
+      Number(payload.spotId) !== Number(booking.spotId) ||
+      payload.voucherCode !== expectedCode ||
+      payload.date !== booking.date ||
+      payload.startTime !== booking.startTime ||
+      payload.endTime !== booking.endTime ||
+      payload.customerName !== booking.customerName
+    )) {
+      await connection.rollback();
+      return res.status(400).json({ error: 'Data QR tidak sesuai dengan booking di database.' });
+    }
+    if (voucherCode && voucherCode !== expectedCode) {
+      await connection.rollback();
+      return res.status(400).json({ error: 'Kode E-Voucher tidak cocok dengan QR booking.' });
+    }
+    if (booking.status !== 'terkonfirmasi') {
+      await connection.rollback();
+      return res.status(409).json({
+        error: booking.status === 'selesai' ? 'QR ini sudah pernah digunakan untuk check-in.' : 'Booking belum dikonfirmasi pembayarannya.'
+      });
+    }
+    const note = `Check-in QR tervalidasi oleh ${req.user.role === 'admin' ? 'Admin Super' : 'Admin Mitra'}.`;
+    await connection.query("UPDATE bookings SET status = 'selesai', admin_note = CONCAT_WS('\\n', NULLIF(admin_note, ''), :note) WHERE booking_id = :bookingId",
+      { bookingId, note });
+    await connection.query(`INSERT INTO booking_logs (booking_id, changed_by_user_id, status, notes)
+      VALUES (:bookingId, :userId, 'selesai', :notes)`,
+    { bookingId, userId: Number(req.user.id), notes: note });
+    await connection.commit();
+    res.json({
+      ok: true,
+      bookingId,
+      voucherCode: expectedCode,
+      customerName: booking.customerName,
+      spot: booking.spot,
+      date: booking.date,
+      startTime: booking.startTime,
+      endTime: booking.endTime,
+      status: 'selesai'
+    });
   } catch (error) {
     await connection.rollback();
     throw error;

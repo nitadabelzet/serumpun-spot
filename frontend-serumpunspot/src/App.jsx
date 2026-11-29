@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, Marker, Polygon, Popup, TileLayer, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
+import { QRCodeSVG } from 'qrcode.react';
 import {
-  ArrowDownUp, ArrowRight, BadgeCheck, BadgePercent, BarChart3, BookOpen, Briefcase,
-  Building, Building2, CalendarCheck, CalendarDays, Check, ChevronDown, CircleDot,
+  ArrowDownUp, ArrowRight, BadgeCheck, BadgePercent, BarChart3, Bell, BookOpen, Briefcase,
+  Building, Building2, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDot,
   CircleHelp, Clock3, Compass, Copy, Dumbbell, Filter, Gem, GitCompare,
-  GraduationCap, Handshake, Home, LayoutDashboard, LocateFixed, LockKeyhole, Map,
-  MapPin, Menu, Mic, Pencil, Plus, QrCode, Landmark, Wallet, Banknote, MessageCircle, CircleDollarSign,
+  ExternalLink, GraduationCap, Handshake, Home, LayoutDashboard, LocateFixed, LockKeyhole, Map,
+  MapPin, Menu, Mic, Pencil, Plus, QrCode, Landmark, Wallet, Banknote, MessageCircle, CircleDollarSign, Share2,
   RotateCw, Search, Shield, ShieldCheck, Sparkles, Star, Store, Tags, Ticket, Trophy,
   Utensils, UserRound, Users, Volume2, Wifi, X
 } from 'lucide-react';
@@ -106,6 +107,8 @@ function App() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [adminSummary, setAdminSummary] = useState(null);
   const [bookingRows, setBookingRows] = useState([]);
+  const [detailReturnPage, setDetailReturnPage] = useState('search');
+  const [qrBooking, setQrBooking] = useState(null);
   const [mapPoint, setMapPoint] = useState(null);
   const [notice, setNotice] = useState('');
 
@@ -140,6 +143,8 @@ function App() {
     setPage(nextPage);
     setMobileMenu(false);
     setActiveSpot(null);
+    if (nextPage !== 'detail') setDetailSpot(null);
+    if (!['selection', 'checkout'].includes(nextPage)) setBookingSpot(null);
     if (nextPage === 'admin') loadAdmin();
     if (nextPage === 'bookings' && user) loadBookings();
     if (nextPage === 'splits') loadSplits();
@@ -198,6 +203,7 @@ function App() {
     if (pendingSpot) {
       setBookingSpot(pendingSpot);
       setPendingSpot(null);
+      setPage('selection');
     }
   }
 
@@ -331,12 +337,28 @@ function App() {
     }
     setBookingSpot(spot);
     setBookingMessage('');
+    setPage('selection');
   }
 
   async function openDetails(spot) {
     try {
+      setDetailReturnPage(page === 'home' ? 'home' : 'search');
       setDetailSpot(await request(`/spots/${spot.id}`));
+      setPage('detail');
     } catch (detailError) { setError(detailError.message); }
+  }
+
+  async function checkInBooking(value) {
+    const trimmed = value.trim();
+    const result = await request('/admin/bookings/check-in', {
+      method: 'POST',
+      body: JSON.stringify(trimmed.startsWith('SRMPQR1.')
+        ? { token: trimmed }
+        : { voucherCode: trimmed })
+    });
+    await Promise.all([loadAdmin(), loadCore()]);
+    setNotice(`Check-in berhasil untuk ${result.customerName} · ${result.spot}.`);
+    return result;
   }
 
   async function confirmBooking(event) {
@@ -364,6 +386,7 @@ function App() {
       setBookingSpot(null);
       setBookingMessage('');
       setNotice('Jadwal berhasil dipesan. Lanjutkan ke instruksi pembayaran.');
+      setPage('bookings');
       await Promise.all([loadCore(), loadBookings(), loadSplits()]);
     } catch (bookingError) { setBookingMessage(bookingError.message); }
   }
@@ -499,10 +522,11 @@ function App() {
         </button>
         <button className="mobile-toggle icon-button" onClick={() => setMobileMenu(!mobileMenu)}><Menu size={21} /></button>
         <nav className={mobileMenu ? 'nav-links nav-open' : 'nav-links'}>
-          <button onClick={() => navigate('search')}><MapPin size={16} /> Eksplorasi peta</button>
-          <button onClick={() => navigate('promos')}><Sparkles size={16} /> Promo KTM</button>
-          <button onClick={() => navigate('splits')}><Users size={16} /> Patungan sewa</button>
-          <button onClick={() => navigate('partner')}><Plus size={16} /> Jadi mitra</button>
+          <button className={page === 'search' ? 'active' : ''} onClick={() => navigate('search')}><MapPin size={16} /> Eksplorasi peta</button>
+          <button className={page === 'promos' ? 'active' : ''} onClick={() => navigate('promos')}><Sparkles size={16} /> Promo KTM</button>
+          <button className={page === 'splits' ? 'active' : ''} onClick={() => navigate('splits')}><Users size={16} /> Patungan sewa</button>
+          <button className={page === 'partner' ? 'active' : ''} onClick={() => navigate('partner')}><Plus size={16} /> Jadi mitra</button>
+          {user && !['admin', 'mitra'].includes(user.role) && <button className={page === 'bookings' ? 'active' : ''} onClick={() => navigate('bookings')}><CalendarCheck size={16} /> Pesanan & jadwal</button>}
         </nav>
         <div className="nav-actions">
           {user?.role === 'mahasiswa' && <span className="points-pill"><GraduationCap size={15} /> {user.points} poin</span>}
@@ -537,10 +561,30 @@ function App() {
       />}
       {page === 'promos' && <PromosPage vouchers={vouchers} ads={ads} copyPromo={copyPromo} />}
       {page === 'splits' && <SplitBoard rows={splitRows} user={user} onJoin={joinSplit} onLogin={() => setLoginOpen(true)} />}
+      {page === 'detail' && detailSpot && <DetailPage
+        spot={detailSpot} ads={ads} date={bookingDate} onBack={() => setPage(detailReturnPage)}
+        onBook={() => reserve(detailSpot)} onJoinSplit={joinSplit} onSelectTime={setBookingTime}
+      />}
+      {page === 'selection' && bookingSpot && <PackageSelectionPage
+        spot={bookingSpot} ads={ads} date={bookingDate} setDate={setBookingDate} time={bookingTime}
+        setTime={setBookingTime} duration={duration} setDuration={setDuration} type={bookingType}
+        setType={setBookingType} addonIds={bookingAddonIds} setAddonIds={setBookingAddonIds}
+        user={user} onJoinSplit={joinSplit} onBack={() => setPage(detailSpot ? 'detail' : 'search')}
+        onContinue={() => setPage('checkout')}
+      />}
+      {page === 'checkout' && bookingSpot && <BookingConfirmationPage
+        spot={bookingSpot} date={bookingDate} time={bookingTime} duration={duration} type={bookingType}
+        addonIds={bookingAddonIds} ads={ads} message={bookingMessage}
+        onBack={() => setPage('selection')} onSubmit={confirmBooking}
+      />}
       {page === 'bookings' && <BookingsPage
         rows={bookingRows} user={user} onLogin={() => setLoginOpen(true)} onCancel={cancelBooking}
         reviewDrafts={reviewDrafts} setReviewDrafts={setReviewDrafts} onReview={submitReview}
-        onOpenPayment={setPaymentBooking}
+        onOpenPayment={setPaymentBooking} onOpenQr={setQrBooking}
+        onRebook={async (row) => {
+          try { reserve(await request(`/spots/${row.spotId}`)); }
+          catch (rebookError) { setError(rebookError.message); }
+        }}
       />}
       {page === 'admin' && <AdminPage
         summary={adminSummary} bookings={bookingRows} categoriesData={categoriesData}
@@ -549,6 +593,7 @@ function App() {
         onCreateAd={createAd} onCreateVoucher={createVoucher} onCreateWalkin={createWalkin}
         mapPoint={mapPoint} setMapPoint={setMapPoint} reload={loadAdmin}
         verifyPartner={verifyPartner} verifyStudent={verifyStudent} onUpdateBooking={updateAdminBooking}
+        onCheckIn={checkInBooking}
       />}
       {page === 'partner' && <PartnerPage onLogin={() => setLoginOpen(true)} navigate={navigate} />}
       {page !== 'splits' && compareIds.length > 0 && <div className="compare-tray">
@@ -559,18 +604,11 @@ function App() {
       <footer className="footer"><div className="footer-brand"><span className="brand-symbol small"><MapPin size={17} fill="white" /></span><b>serumpun<span>spot</span></b></div><span>Ruang terbaik untuk tumbuh bersama di Bangka Belitung.</span><span>© 2025 SerumpunSpot · Dibuat untuk ruang komunitas</span></footer>
 
       {loginOpen && <LoginModal onClose={() => setLoginOpen(false)} onDemoLogin={demoLogin} onLogin={credentialLogin} onRegister={registerCustomer} clusters={clusters} />}
-      {detailSpot && <DetailModal spot={detailSpot} ads={ads} date={bookingDate} onJoinSplit={joinSplit} onSelectTime={setBookingTime} onClose={() => setDetailSpot(null)} onBook={() => { const selected = detailSpot; setDetailSpot(null); reserve(selected); }} />}
-      {bookingSpot && <BookingModal
-        spot={bookingSpot} onClose={() => setBookingSpot(null)} onSubmit={confirmBooking}
-        date={bookingDate} setDate={setBookingDate} time={bookingTime} setTime={setBookingTime}
-        duration={duration} setDuration={setDuration} type={bookingType} setType={setBookingType}
-        message={bookingMessage} onJoinSplit={joinSplit} user={user}
-        ads={ads} addonIds={bookingAddonIds} setAddonIds={setBookingAddonIds}
-      />}
       {paymentBooking && <PaymentModal
         booking={paymentBooking} user={user} onClose={() => setPaymentBooking(null)}
         onConfirm={confirmPayment}
       />}
+      {qrBooking && <BookingQRCodeModal booking={qrBooking} onClose={() => setQrBooking(null)} />}
       {compareOpen && <CompareModal
         spots={spots.filter((spot) => compareIds.includes(Number(spot.id)))}
         cluster={clusters.find((item) => Number(item.id) === Number(campus)) || clusters[0]}
@@ -765,27 +803,75 @@ function PaymentStatusBadge({ row }) {
   return <span className={`payment-status-badge ${paymentStatus}`}>{labels[paymentStatus] || labels.waiting}</span>;
 }
 
-function BookingsPage({ rows, user, onLogin, onCancel, reviewDrafts, setReviewDrafts, onReview, onOpenPayment }) {
+function BookingsPage({ rows, user, onLogin, onCancel, reviewDrafts, setReviewDrafts, onReview, onOpenPayment, onOpenQr, onRebook }) {
+  const [query, setQuery] = useState('');
+  const [tab, setTab] = useState('all');
+  const [reviewOpenId, setReviewOpenId] = useState(null);
+  const tabs = [
+    ['all', 'Semua'],
+    ['waiting', 'Menunggu Bayar'],
+    ['ready', 'Siap Digunakan (QR)'],
+    ['done', 'Selesai / Ulasan'],
+    ['cancelled', 'Dibatalkan']
+  ];
   if (!user) return <main className="content-wrap interior-page"><EmptyState title="Masuk untuk melihat pesananmu" detail="Semua jadwal dan kode patunganmu ada di sini." action={<button className="primary-button" onClick={onLogin}>Masuk sekarang</button>} /></main>;
-  return <main className="content-wrap interior-page"><div className="page-intro"><span className="section-kicker">AKTIVITASMU</span><h1>Pesanan & jadwal</h1><p>Tiket digital, status pembayaran, anggota patungan, dan riwayat booking.</p></div><div className="booking-table">{rows.map((row) => {
+  const normalizedQuery = query.trim().toLowerCase();
+  const visibleRows = rows.filter((row) => {
+    const matchesTab = tab === 'all' ||
+      (tab === 'waiting' && ['menunggu_pembayaran', 'patungan_berjalan'].includes(row.status)) ||
+      (tab === 'ready' && row.status === 'terkonfirmasi') ||
+      (tab === 'done' && row.status === 'selesai') ||
+      (tab === 'cancelled' && row.status === 'dibatalkan');
+    const matchesQuery = !normalizedQuery ||
+      `${row.spot} SRMP-${String(row.id).padStart(6, '0')} ${row.category || ''}`.toLowerCase().includes(normalizedQuery);
+    return matchesTab && matchesQuery;
+  });
+  return <main className="content-wrap interior-page bookings-page"><div className="page-intro"><span className="section-kicker">AKTIVITASMU</span><h1>Pesanan & jadwal</h1><p>Tiket digital, status pembayaran, anggota patungan, dan riwayat booking.</p></div>
+    <label className="booking-search"><Search size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama tempat atau kode E-Voucher..." /></label>
+    <div className="booking-tabs" role="tablist">{tabs.map(([value, label]) => <button key={value} role="tab" aria-selected={tab === value} className={tab === value ? 'active' : ''} onClick={() => setTab(value)}>{label}</button>)}</div>
+    <div className="booking-cards">{visibleRows.map((row) => {
     const draft = reviewDrafts[row.spotId] || { rating: 5, wifiScore: 5, comment: '' };
-    return <article className="booking-row booking-ticket" key={row.id}>
-      <div className="booking-row-icon"><Ticket size={17} /></div>
-      <div className="booking-row-main"><b>{row.spot}</b><span>{String(row.date).slice(0, 10)} · {String(row.startTime).slice(0, 5)}–{String(row.endTime).slice(0, 5)}</span><small>E-Voucher SerumpunSpot · SRMP-{String(row.id).padStart(6, '0')}</small></div>
-      <PaymentStatusBadge row={row} /><b>{money(row.total)}</b>
-      {row.paymentMethod && <small className="booking-payment-method">Metode pembayaran: {row.paymentMethod}</small>}
-      {row.splitCode && <div className="booking-extras"><b>Kode patungan: {row.splitCode}</b><span>{row.participants.length} anggota · pembayaran per peserta tercatat terpisah</span>{row.participants.map((participant, index) => <small key={`${row.id}-${index}`}>{participant.name} · {money(participant.amount)} + {money(participant.platformFee)} layanan · {participant.paymentStatus}</small>)}</div>}
-      {row.status !== 'dibatalkan' && <button className="payment-details-button" onClick={() => onOpenPayment(row)}><CircleDollarSign size={15} /> Rincian pembayaran</button>}
-      {row.status === 'menunggu_pembayaran' && <button className="cancel-booking" onClick={() => onCancel(row.id)}>Batalkan pesanan</button>}
-      {row.status === 'selesai' && !row.reviewed && <form className="review-form" onSubmit={(event) => { event.preventDefault(); onReview(row.spotId); }}>
-        <b>Tulis ulasan pengalamanmu</b>
-        <div className="review-controls"><label>Rating<select value={draft.rating} onChange={(event) => setReviewDrafts({ ...reviewDrafts, [row.spotId]: { ...draft, rating: Number(event.target.value) } })}>{[5, 4, 3, 2, 1].map((value) => <option key={value} value={value}>{value} / 5</option>)}</select></label><label>Skor Wi-Fi<select value={draft.wifiScore} onChange={(event) => setReviewDrafts({ ...reviewDrafts, [row.spotId]: { ...draft, wifiScore: Number(event.target.value) } })}>{[5, 4, 3, 2, 1].map((value) => <option key={value} value={value}>{value} / 5</option>)}</select></label></div>
-        <textarea maxLength="500" placeholder="Bagikan pengalaman singkat..." value={draft.comment} onChange={(event) => setReviewDrafts({ ...reviewDrafts, [row.spotId]: { ...draft, comment: event.target.value } })} />
-        <button className="outline-button" type="submit">Kirim ulasan</button>
-      </form>}
-      {row.reviewed && row.status === 'selesai' && <small className="review-sent">Ulasan sudah dikirim. Terima kasih!</small>}
+    const code = `SRMP-${String(row.id).padStart(6, '0')}`;
+    return <article className="booking-card" key={row.id}>
+      <div className="booking-card-heading"><div><span className="booking-category">{row.category || 'Tempat pilihan'}</span><h2>{row.spot}</h2></div><PaymentStatusBadge row={row} /></div>
+      <div className="booking-card-content">
+        <VenueImage spot={{ id: row.spotId, categoryId: row.categoryId, imagePath: row.imagePath }} alt={`Foto ${row.spot}`} />
+        <div className="booking-card-details"><span><CalendarDays size={15} /> {String(row.date).slice(0, 10)}</span><span><Clock3 size={15} /> {String(row.startTime).slice(0, 5)}–{String(row.endTime).slice(0, 5)}</span><span><Ticket size={15} /> {row.type === 'patungan_mahasiswa' ? `Patungan · ${row.splitCode || code}` : `Reguler · ${code}`}</span>{row.paymentMethod && <small>Metode bayar: {row.paymentMethod}</small>}</div>
+        <div className="booking-card-total"><small>Total pembayaran</small><b>{money(row.total)}</b></div>
+      </div>
+      {row.participants?.length > 0 && <div className="booking-extras"><b>Kode patungan: {row.splitCode}</b><span>{row.participants.length} anggota · pembayaran per peserta tercatat terpisah</span>{row.participants.map((participant, index) => <small key={`${row.id}-${index}`}>{participant.name} · {money(participant.amount)} + {money(participant.platformFee)} layanan · {participant.paymentStatus}</small>)}</div>}
+      <div className="booking-card-actions">
+        <button className="outline-button" onClick={() => onRebook(row)}><RotateCw size={14} /> Pesan Lagi</button>
+        {row.status === 'terkonfirmasi' && row.checkInToken && <button className="primary-button" onClick={() => onOpenQr(row)}><QrCode size={15} /> Tampilkan QR Code</button>}
+        {['menunggu_pembayaran', 'patungan_berjalan'].includes(row.status) && <button className="primary-button" onClick={() => onOpenPayment(row)}><CircleDollarSign size={15} /> Lanjut Bayar</button>}
+        {row.status === 'menunggu_pembayaran' && <button className="cancel-booking" onClick={() => onCancel(row.id)}>Batalkan</button>}
+        {row.status === 'selesai' && !row.reviewed && <button className="outline-button" onClick={() => setReviewOpenId(reviewOpenId === row.id ? null : row.id)}><Star size={14} /> Tulis Ulasan</button>}
+        {row.status === 'selesai' && row.reviewed && <span className="review-sent"><Check size={14} /> Ulasan terkirim</span>}
+      </div>
+      {row.status === 'selesai' && !row.reviewed && <div className="quick-review">
+        <b>Ulasan cepat</b><div className="quick-review-stars" aria-label="Pilih rating dari 1 sampai 5">{[1, 2, 3, 4, 5].map((value) => <button type="button" key={value} aria-label={`${value} bintang`} className={value <= draft.rating ? 'selected' : ''} onClick={() => setReviewDrafts({ ...reviewDrafts, [row.spotId]: { ...draft, rating: value, wifiScore: draft.wifiScore || value } })}><Star size={19} fill="currentColor" /></button>)}</div>
+        {reviewOpenId === row.id && <form className="quick-review-form" onSubmit={(event) => { event.preventDefault(); onReview(row.spotId); }}>
+          <label>Skor Wi-Fi<select value={draft.wifiScore} onChange={(event) => setReviewDrafts({ ...reviewDrafts, [row.spotId]: { ...draft, wifiScore: Number(event.target.value) } })}>{[5, 4, 3, 2, 1].map((value) => <option key={value} value={value}>{value} / 5</option>)}</select></label>
+          <textarea maxLength="500" placeholder="Ceritakan pengalamanmu..." value={draft.comment} onChange={(event) => setReviewDrafts({ ...reviewDrafts, [row.spotId]: { ...draft, comment: event.target.value } })} />
+          <button className="outline-button" type="submit">Kirim ulasan</button>
+        </form>}
+      </div>}
     </article>;
-  })}{!rows.length && <EmptyState title="Belum ada pesanan" detail="Yuk temukan ruang untuk kegiatanmu berikutnya." />}</div></main>;
+  })}{!visibleRows.length && <EmptyState title={rows.length ? 'Tidak ada pesanan yang cocok' : 'Belum ada pesanan'} detail={rows.length ? 'Coba kata kunci atau tab status lain.' : 'Yuk temukan ruang untuk kegiatanmu berikutnya.'} />}</div></main>;
+}
+
+function BookingQRCodeModal({ booking, onClose }) {
+  const code = `SRMP-${String(booking.id).padStart(6, '0')}`;
+  if (!booking.checkInToken) return null;
+  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="qr-ticket-modal">
+    <button className="modal-close" onClick={onClose} aria-label="Tutup QR"><X size={19} /></button>
+    <span className="section-kicker">E-VOUCHER SERUMPUNSPOT</span><h2>QR Code Check-In</h2>
+    <p>Tunjukkan kode ini kepada pengelola saat tiba di tempat.</p>
+    <div className="booking-qr"><QRCodeSVG value={booking.checkInToken} size={224} level="H" includeMargin /></div>
+    <strong>{code}</strong><b>{booking.spot}</b>
+    <span>{String(booking.date).slice(0, 10)} · {String(booking.startTime).slice(0, 5)}–{String(booking.endTime).slice(0, 5)}</span>
+    <small>QR unik dan terenkripsi. Kode hanya berlaku untuk booking yang sudah terkonfirmasi.</small>
+  </section></div>;
 }
 
 async function copyText(text) {
@@ -876,6 +962,7 @@ function PaymentModal({ booking, user, onClose, onConfirm }) {
   return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
     <section className="payment-modal" aria-labelledby="payment-title">
       <button className="modal-close" onClick={onClose}><X size={19} /></button>
+      <div className="payment-stepper"><span><Check size={13} /> 1 Pesan</span><i /><b><span>2</span> Bayar</b></div>
       <span className="section-kicker">INSTRUKSI PEMBAYARAN</span><h2 id="payment-title">Selesaikan pesananmu</h2>
       <div className="payment-receipt">
         <div><small>KODE BOOKING / E-VOUCHER</small><b>SRMP-{String(booking.id).padStart(6, '0')}</b></div>
@@ -977,7 +1064,90 @@ function BookingActivityList({ bookings, onUpdateBooking, limit }) {
   </div>;
 }
 
-function AdminPage({ summary, bookings, categoriesData, clusters, spots, ads, vouchers, currentRole, onCreate, onUpdateSpot, onUpdateCategory, onCreateAd, onCreateVoucher, onCreateWalkin, mapPoint, setMapPoint, reload, verifyPartner, verifyStudent, onUpdateBooking }) {
+function CheckInPanel({ onCheckIn }) {
+  const [scanValue, setScanValue] = useState('');
+  const [cameraError, setCameraError] = useState('');
+  const [result, setResult] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const intervalRef = useRef(null);
+  const scanBusyRef = useRef(false);
+  function stopCamera() {
+    if (intervalRef.current) window.clearInterval(intervalRef.current);
+    intervalRef.current = null;
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+  }
+  useEffect(() => () => stopCamera(), []);
+  async function verify(value = scanValue) {
+    if (!value.trim()) {
+      setCameraError('Masukkan kode E-Voucher atau payload QR terlebih dahulu.');
+      return;
+    }
+    setSubmitting(true);
+    setCameraError('');
+    setResult(null);
+    try {
+      setResult(await onCheckIn(value.trim()));
+      setScanValue('');
+    } catch (error) {
+      setCameraError(error.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+  async function startCamera() {
+    setCameraError('');
+    setResult(null);
+    if (!navigator.mediaDevices?.getUserMedia || typeof window.BarcodeDetector !== 'function') {
+      setCameraError('Pemindai QR kamera tidak didukung browser ini. Gunakan input kode E-Voucher di bawah.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      streamRef.current = stream;
+      if (!videoRef.current) {
+        stopCamera();
+        return;
+      }
+      videoRef.current.srcObject = stream;
+      await videoRef.current.play();
+      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      intervalRef.current = window.setInterval(async () => {
+        if (scanBusyRef.current || !videoRef.current || !streamRef.current) return;
+        scanBusyRef.current = true;
+        try {
+          const codes = await detector.detect(videoRef.current);
+          if (codes[0]?.rawValue) {
+            const value = codes[0].rawValue;
+            setScanValue(value);
+            stopCamera();
+            await verify(value);
+          }
+        } catch (error) {
+          setCameraError(`Kamera tidak dapat membaca QR: ${error.message}`);
+          stopCamera();
+        } finally {
+          scanBusyRef.current = false;
+        }
+      }, 450);
+    } catch (error) {
+      stopCamera();
+      setCameraError(`Akses kamera gagal: ${error.message}`);
+    }
+  }
+  return <div className="admin-panel checkin-panel">
+    <div className="panel-title"><div><h3>Verifikasi & Scan QR Check-In Tamu</h3><p>Validasi QR terenkripsi atau masukkan kode E-Voucher sebelum tamu menggunakan spot.</p></div><span className="checkin-shield"><ShieldCheck size={18} /></span></div>
+    <div className="checkin-layout">
+      <div className="checkin-camera"><video ref={videoRef} playsInline muted /><div><QrCode size={24} /><span>Kamera QR</span></div></div>
+      <div className="checkin-input"><button className="primary-button" onClick={startCamera}><QrCode size={16} /> Mulai Scan Kamera</button><label>Kode E-Voucher atau payload QR<input value={scanValue} onChange={(event) => setScanValue(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && verify()} placeholder="SRMP-000123" /></label><div className="checkin-actions"><button className="outline-button" disabled={submitting} onClick={() => verify()}><Check size={15} /> {submitting ? 'Memverifikasi...' : 'Verifikasi / Simulasi Scan'}</button><button className="text-link" onClick={stopCamera}>Matikan kamera</button></div>{cameraError && <p className="error-message">{cameraError}</p>}{result && <div className="checkin-result"><Check size={17} /><div><b>Check-in berhasil · {result.voucherCode}</b><span>{result.customerName} · {result.spot}</span><small>{result.date} · {result.startTime}–{result.endTime}</small></div></div>}</div>
+    </div>
+  </div>;
+}
+
+function AdminPage({ summary, bookings, categoriesData, clusters, spots, ads, vouchers, currentRole, onCreate, onUpdateSpot, onUpdateCategory, onCreateAd, onCreateVoucher, onCreateWalkin, mapPoint, setMapPoint, reload, verifyPartner, verifyStudent, onUpdateBooking, onCheckIn }) {
   const [partners, setPartners] = useState([]);
   const [students, setStudents] = useState([]);
   const [panel, setPanel] = useState('overview');
@@ -996,7 +1166,7 @@ function AdminPage({ summary, bookings, categoriesData, clusters, spots, ads, vo
     ['ads', Store, 'Layanan geo']
   ];
   if (currentRole === 'admin') links.push(['categories', Tags, 'Kategori'], ['partners', Building2, 'Verifikasi mitra'], ['students', GraduationCap, 'Verifikasi KTM'], ['vouchers', Ticket, 'Voucher promo']);
-  links.push(['bookings', CalendarCheck, 'Pemesanan']);
+  links.push(['bookings', CalendarCheck, 'Pemesanan'], ['checkin', QrCode, 'Check-In QR']);
   return <main className="admin-page"><aside className="admin-sidebar"><div className="admin-side-brand"><span className="brand-symbol small"><MapPin size={16} fill="white" /></span> Serumpun<span>Spot</span></div><small>WORKSPACE</small>{links.map(([key, Icon, title]) => <button key={key} className={panel === key ? 'admin-nav active' : 'admin-nav'} onClick={() => setPanel(key)}><span><Icon size={16} /></span>{title}</button>)}<div className="sidebar-bottom"><span className="online-dot" /> Sistem terhubung</div></aside><section className="admin-main"><div className="admin-top"><div><span className="section-kicker">SERUMPUNSPOT ADMIN</span><h1>Dashboard pengelola</h1></div><button className="outline-button" onClick={reload}><RotateCw size={15} /> Perbarui data</button></div>
     {panel === 'overview' && <><div className="admin-welcome"><div><span>SELAMAT DATANG KEMBALI</span><h2>Ruang lokal berkembang bersama.</h2><p>Berikut gambaran aktivitas SerumpunSpot hari ini.</p></div><div className="welcome-ill"><BarChart3 size={28} /></div></div><div className="stat-grid">{stats.map((stat) => {
       const StatIcon = stat.Icon;
@@ -1010,6 +1180,7 @@ function AdminPage({ summary, bookings, categoriesData, clusters, spots, ads, vo
     {panel === 'students' && <div className="admin-panel"><div className="panel-title"><div><h3>Verifikasi KTM mahasiswa</h3><p>Kelola akses promo khusus KTM dan poin mahasiswa.</p></div></div>{students.map((student) => <div className="partner-row" key={student.id}><div className="partner-avatar"><GraduationCap size={17} /></div><div><b>{student.name}</b><span>{student.email} · {student.points} poin</span></div><span className={student.verified ? 'verified-tag' : 'pending-tag'}>{student.verified ? 'Terverifikasi' : 'Belum diverifikasi'}</span><button className="outline-button" onClick={() => verifyStudent(student.id, !student.verified)}>{student.verified ? 'Batalkan' : 'Verifikasi'}</button></div>)}</div>}
     {panel === 'vouchers' && <div className="admin-panel"><div className="panel-title"><div><h3>Manajemen voucher</h3><p>Atur penawaran promo merchant dan kuota penukaran.</p></div></div><form className="spot-form" onSubmit={onCreateVoucher}><div className="form-grid"><label>Merchant<input name="merchant" required placeholder="Nama merchant" /></label><label>Judul voucher<input name="title" required placeholder="Judul promo" /></label><label>Poin diperlukan<input name="points" type="number" min="0" defaultValue="0" /></label><label>Kuota<input name="quota" type="number" min="0" defaultValue="50" /></label><label className="checkbox-label"><input name="ktmOnly" type="checkbox" defaultChecked /> Khusus KTM</label></div><button className="primary-button" type="submit">Tambah voucher <Plus size={15} /></button></form><div className="admin-voucher-list">{vouchers.map((voucher) => <div key={voucher.id}><b>{voucher.title}</b><span>{voucher.merchant} · {voucher.quota} kuota · {voucher.points} poin</span></div>)}</div></div>}
     {panel === 'bookings' && <><div className="payment-revenue-summary"><article><span><CircleDollarSign size={17} /></span><small>Pemasukan terkonfirmasi</small><b>{money(summary?.paidTotal || 0)}</b></article><article><span><BadgeCheck size={17} /></span><small>Booking sudah dibayar</small><b>{summary?.paidBookings ?? 0}</b></article></div><div className="admin-panel"><div className="panel-title"><div><h3>Kunci jadwal walk-in</h3><p>Jadwal yang sudah diambil langsung di lokasi tidak akan menerima booking online.</p></div></div><form className="spot-form" onSubmit={onCreateWalkin}><div className="form-grid"><label>Tempat<select name="spotId" required>{spots.map((spot) => <option key={spot.id} value={spot.id}>{spot.name}</option>)}</select></label><label>Tanggal<input name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label><label>Mulai<input name="startTime" type="time" defaultValue="18:00" required /></label><label>Selesai<input name="endTime" type="time" defaultValue="19:00" required /></label></div><button className="primary-button" type="submit">Kunci jadwal <ShieldCheck size={15} /></button></form></div><div className="admin-panel"><div className="panel-title"><div><h3>Semua pemesanan</h3><p>Riwayat lengkap pelanggan, kontak, jadwal, harga, status pembayaran, dan catatan admin.</p></div></div><BookingActivityList bookings={bookings} onUpdateBooking={onUpdateBooking} /></div></>}
+    {panel === 'checkin' && <CheckInPanel onCheckIn={onCheckIn} />}
   </section></main>;
 }
 
@@ -1113,11 +1284,35 @@ function nearbyAds(spot, ads) {
   return ads.filter((ad) => distanceKm(spot, ad) <= 3);
 }
 
-function DetailModal({ spot, ads, date, onClose, onBook, onJoinSplit, onSelectTime }) {
+function prettyFacilityName(name) {
+  const labels = {
+    wifi: 'Wi-Fi kencang',
+    wifi_speed_mbps: 'Kecepatan Wi-Fi',
+    ac: 'Full AC',
+    proyektor: 'Proyektor',
+    projector: 'Proyektor',
+    colokan_banyak: 'Banyak colokan',
+    parkir_luas: 'Parkir luas',
+    kantin: 'Kantin',
+    mushola: 'Mushola',
+    buka_malam: 'Buka malam',
+    harga_mahasiswa: 'Promo KTM'
+  };
+  return labels[name] || name.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function DetailPage({ spot, ads, date, onBack, onBook, onJoinSplit, onSelectTime }) {
   const [slots, setSlots] = useState([]);
   const [slotsError, setSlotsError] = useState('');
+  const [galleryIndex, setGalleryIndex] = useState(0);
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false);
+  const [showAllReviews, setShowAllReviews] = useState(false);
+  const [favorite, setFavorite] = useState(false);
   const facilities = Object.entries(spot.facilities || {}).filter(([, value]) => Boolean(value));
   const localAds = nearbyAds(spot, ads);
+  const gallery = spot.images?.length ? spot.images : [{ path: spot.imagePath }];
+  const openCount = slots.filter((slot) => slot.status === 'available').length;
+  const mapUrl = `https://www.openstreetmap.org/?mlat=${spot.latitude}&mlon=${spot.longitude}#map=17/${spot.latitude}/${spot.longitude}`;
   useEffect(() => {
     let active = true;
     setSlots([]);
@@ -1131,28 +1326,53 @@ function DetailModal({ spot, ads, date, onClose, onBook, onJoinSplit, onSelectTi
     const intervalId = window.setInterval(refreshSlots, 15000);
     return () => { active = false; window.clearInterval(intervalId); };
   }, [spot.id, date]);
-  return <div className="modal-backdrop detail-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="detail-modal"><button className="modal-close" onClick={onClose}><X size={19} /></button>
-    <div className="detail-cover"><VenueImage spot={spot} alt={`Foto ${spot.name}`} /><span>{spot.category}</span><small><Star size={13} fill="currentColor" /> {Number(spot.rating || 4.8).toFixed(1)} · {spot.reviewCount || spot.reviews?.length || 0} ulasan</small></div>
-    <div className="detail-body"><span className="section-kicker">INFO TEMPAT</span><h2>{spot.name}</h2><p className="booking-location"><MapPin size={14} />{spot.address}</p><p className="detail-description">{spot.description || 'Tempat nyaman untuk kegiatan dan berkumpul bersama komunitas.'}</p>
-      <h3>Fasilitas tersedia</h3><div className="facility-list">{facilities.length ? facilities.map(([name]) => <span key={name}><Check size={13} /> {name.replaceAll('_', ' ')}</span>) : <span>Info fasilitas belum ditambahkan.</span>}</div>
-      <h3>Jadwal {date} · pukul 08.00–22.00</h3>{slotsError && <p className="error-message">{slotsError}</p>}<div className="detail-slot-grid">{slots.map((slot) => <button key={slot.time} disabled={!['available', 'open_split'].includes(slot.status)} className={`detail-slot ${slot.status}`} title={slot.label} onClick={() => slot.status === 'open_split' ? onJoinSplit(slot.bookingId) : onSelectTime(slot.time)}>{slot.status === 'booked' && <LockKeyhole size={12} />}<b>{slot.time}–{String(Number(slot.time.slice(0, 2)) + 1).padStart(2, '0')}:00</b><small>{slot.label}</small></button>)}</div>
-      <h3>Lokasi mikro</h3><div className="detail-map"><MapContainer center={[Number(spot.latitude), Number(spot.longitude)]} zoom={15} className="picker-leaflet" scrollWheelZoom={false}><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><Marker position={[Number(spot.latitude), Number(spot.longitude)]} /></MapContainer></div>
-      <h3>Ulasan pengunjung</h3>{spot.reviews?.length ? <div className="review-list">{spot.reviews.slice(0, 3).map((review, index) => <article key={`${review.name}-${index}`}><b>{review.name}</b><span><Star size={12} fill="currentColor" /> {review.rating}/5 {review.wifi && `· Wi-Fi ${review.wifi}/5`}</span><p>{review.comment || 'Pengalaman menyenangkan.'}</p></article>)}</div> : <p className="detail-description">Belum ada ulasan. Jadilah pengunjung pertama yang membagikan pengalaman.</p>}
-      <h3>Add-on lokal dalam radius 3 km</h3>{localAds.length ? <div className="detail-addon-list">{localAds.map((ad) => {
-        const AddonIcon = ad.type === 'geo_catering' ? Utensils : ad.type === 'sewa_perlengkapan' ? Volume2 : Gem;
-        return <span key={ad.id}><i className="feature-icon-badge amber"><AddonIcon size={15} /></i>{ad.item} · {money(ad.price)}</span>;
-      })}</div> : <p className="detail-description">Belum ada mitra add-on di sekitar tempat ini.</p>}
-      <div className="detail-bottom"><b dangerouslySetInnerHTML={{ __html: pricePerHour(spot.price) }} /><button className="primary-button" onClick={onBook}>Pilih jadwal <ArrowRight size={16} /></button></div>
-    </div></section></div>;
+  return <main className="content-wrap detail-page">
+    <button className="detail-back-button" onClick={onBack}><ArrowRight size={15} /> Kembali ke tempat</button>
+    <section className="detail-gallery">
+      <VenueImage spot={{ ...spot, imagePath: gallery[galleryIndex]?.path }} alt={`Foto ${spot.name}`} />
+      <span className="detail-category">{spot.category}</span><span className="gallery-count">{galleryIndex + 1}/{gallery.length || 1}</span>
+      <div className="detail-gallery-actions"><button aria-label="Simpan favorit" className={favorite ? 'favorited' : ''} onClick={() => setFavorite(!favorite)}><Star size={17} fill={favorite ? 'currentColor' : 'none'} /></button><button aria-label="Bagikan tempat" onClick={() => navigator.clipboard?.writeText(window.location.href)}><Share2 size={17} /></button></div>
+      {gallery.length > 1 && <div className="gallery-controls"><button onClick={() => setGalleryIndex((galleryIndex + gallery.length - 1) % gallery.length)} aria-label="Foto sebelumnya"><ChevronLeft size={18} /></button><button onClick={() => setGalleryIndex((galleryIndex + 1) % gallery.length)} aria-label="Foto berikutnya"><ChevronRight size={18} /></button></div>}
+    </section>
+    <div className="detail-title-row"><div><span className="section-kicker">TEMPAT PILIHAN DI BANGKA BELITUNG</span><h1>{spot.name}</h1><p><MapPin size={15} /> {spot.address}</p></div><div className="detail-title-price"><b dangerouslySetInnerHTML={{ __html: pricePerHour(spot.price) }} /><span>Kapasitas {spot.capacity} orang</span></div></div>
+    <nav className="detail-anchor-tabs"><a href="#detail-summary">Ringkasan</a><a href="#detail-reviews">Ulasan</a><a href="#detail-facilities">Fasilitas</a><a href="#detail-slots">Slot & Paket</a><a href="#detail-location">Lokasi</a><a href="#detail-policy">Kebijakan</a></nav>
+    <div className="detail-layout">
+      <div className="detail-main-column">
+        <section id="detail-summary" className="detail-info-card detail-rating-card"><div><span><Star size={18} fill="currentColor" /> {Number(spot.rating || 4.8).toFixed(1)} / 5</span><small>Sangat baik · {spot.reviewCount || spot.reviews?.length || 0} ulasan pengunjung</small></div><div><span><Wifi size={18} /> {Number(spot.wifi || 4.5).toFixed(1)} / 5</span><small>Skor Wi-Fi pengunjung</small></div><div><span><MapPin size={18} /> {spot.district}, {spot.city}</span><a href={mapUrl} target="_blank" rel="noreferrer">Buka peta <ExternalLink size={14} /></a></div></section>
+        <section className="detail-info-card"><div className="section-heading detail-section-heading"><div><span className="section-kicker">KENALI TEMPATNYA</span><h2>Tentang tempat & fasilitas</h2></div><button className="text-link" onClick={() => setDescriptionExpanded(!descriptionExpanded)}>{descriptionExpanded ? 'Ringkas' : 'Selengkapnya'} <ChevronDown size={15} /></button></div><p className={descriptionExpanded ? 'detail-long-description expanded' : 'detail-long-description'}>{spot.description || 'Tempat nyaman untuk kegiatan dan berkumpul bersama komunitas.'}</p><div id="detail-facilities" className="detail-facilities">{facilities.map(([name]) => <span key={name}><i><Check size={13} /></i>{prettyFacilityName(name)}</span>)}</div></section>
+        <section id="detail-reviews" className="detail-info-card"><div className="section-heading detail-section-heading"><div><span className="section-kicker">CERITA PENGUNJUNG</span><h2>Ulasan dari pengunjung</h2></div><button className="text-link" onClick={() => setShowAllReviews(!showAllReviews)}>{showAllReviews ? 'Tampilkan sedikit' : 'Lihat Semua'} <ArrowRight size={15} /></button></div>{spot.reviews?.length ? <div className="detail-review-grid">{spot.reviews.slice(0, showAllReviews ? undefined : 3).map((review, index) => <article key={`${review.name}-${index}`}><div><b>{review.name}</b><span><Star size={13} fill="currentColor" /> {review.rating}/5</span></div><small>Wi-Fi {review.wifi || '—'}/5</small><p>{review.comment || 'Pengalaman menyenangkan.'}</p></article>)}</div> : <p className="detail-long-description">Belum ada ulasan. Jadilah pengunjung pertama yang berbagi cerita.</p>}</section>
+        <section id="detail-location" className="detail-info-card"><div className="section-heading detail-section-heading"><div><span className="section-kicker">TEMUKAN LOKASINYA</span><h2>{spot.district}, {spot.city}</h2></div><a className="outline-button" href={mapUrl} target="_blank" rel="noreferrer"><Map size={15} /> Peta</a></div><div className="detail-map"><MapContainer center={[Number(spot.latitude), Number(spot.longitude)]} zoom={15} className="picker-leaflet" scrollWheelZoom={false}><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><Marker position={[Number(spot.latitude), Number(spot.longitude)]} /></MapContainer></div></section>
+        <section id="detail-policy" className="detail-info-card detail-policy"><ShieldCheck size={18} /><div><b>Kebijakan jadwal</b><span>Bisa reschedule maksimal H-1. Perubahan jadwal mengikuti ketersediaan slot dan persetujuan pengelola.</span></div></section>
+      </div>
+      <aside id="detail-slots" className="detail-side-column"><section className="detail-info-card detail-availability"><div className="section-heading detail-section-heading"><div><span className="section-kicker">JADWAL HARI INI</span><h2>Slot yang tersedia</h2></div><b>{openCount} slot</b></div><p>{date} · 08.00–22.00</p>{slotsError && <p className="error-message">{slotsError}</p>}<div className="detail-slot-grid">{slots.map((slot) => <button key={slot.time} disabled={!['available', 'open_split'].includes(slot.status)} className={`detail-slot ${slot.status}`} title={slot.label} onClick={() => slot.status === 'open_split' ? onJoinSplit(slot.bookingId) : onSelectTime(slot.time)}>{slot.status === 'booked' && <LockKeyhole size={12} />}<b>{slot.time}</b><small>{slot.label}</small></button>)}</div><div className="detail-availability-notice"><Bell size={16} /> Jangan lewatkan! Tersisa {openCount} slot jam kosong hari ini.</div></section>
+        <section className="detail-info-card"><div className="section-heading detail-section-heading"><div><span className="section-kicker">DI SEKITAR TEMPAT</span><h2>Add-on lokal</h2></div></div>{localAds.length ? <div className="detail-addon-list">{localAds.map((ad) => {
+          const AddonIcon = ad.type === 'geo_catering' ? Utensils : ad.type === 'sewa_perlengkapan' ? Volume2 : Gem;
+          return <span key={ad.id}><i className="feature-icon-badge amber"><AddonIcon size={15} /></i>{ad.item} · {money(ad.price)}</span>;
+        })}</div> : <p className="detail-long-description">Belum ada mitra add-on di sekitar tempat ini.</p>}</section>
+      </aside>
+    </div>
+    <div className="detail-sticky-bar"><div><small>Harga mulai dari</small><b dangerouslySetInnerHTML={{ __html: pricePerHour(spot.price) }} /></div><button className="primary-button" onClick={onBook}>Pilih Tempat <ArrowRight size={16} /></button></div>
+  </main>;
 }
 
-function BookingModal({ spot, onClose, onSubmit, date, setDate, time, setTime, duration, setDuration, type, setType, message, ads, addonIds, setAddonIds, onJoinSplit, user }) {
+function PackageSelectionPage({ spot, ads, date, setDate, time, setTime, duration, setDuration, type, setType, addonIds, setAddonIds, onJoinSplit, user, onBack, onContinue }) {
   const [slots, setSlots] = useState([]);
   const [slotsError, setSlotsError] = useState('');
+  const [selectionError, setSelectionError] = useState('');
+  const [spotReviews, setSpotReviews] = useState(spot.reviews || []);
   const localAds = nearbyAds(spot, ads);
   const addonTotal = localAds.filter((ad) => addonIds.includes(Number(ad.id))).reduce((sum, ad) => sum + Number(ad.price), 0);
   const total = Number(spot.price) * duration + addonTotal;
   const selectedCapacity = Math.max(2, Number(spot.capacity) || 2);
+  const slotMap = new globalThis.Map(slots.map((slot) => [slot.time, slot]));
+  const slotIsAvailable = (slotTime) => {
+    const startHour = Number(slotTime.slice(0, 2));
+    if (startHour + duration > 22) return false;
+    return Array.from({ length: duration }, (_, index) => {
+      const currentTime = `${String(startHour + index).padStart(2, '0')}:00`;
+      return slotMap.get(currentTime)?.status === 'available';
+    }).every(Boolean);
+  };
   useEffect(() => {
     let active = true;
     setSlots([]);
@@ -1160,10 +1380,6 @@ function BookingModal({ spot, onClose, onSubmit, date, setDate, time, setTime, d
     const refreshSlots = () => request(`/spots/${spot.id}/slots?date=${date}`).then((result) => {
       if (!active) return;
       setSlots(result.slots);
-      if (!result.slots.some((slot) => slot.time === time && slot.status === 'available')) {
-        const firstAvailable = result.slots.find((slot) => slot.status === 'available');
-        if (firstAvailable) setTime(firstAvailable.time);
-      }
     }).catch((error) => {
       if (active) {
         setSlots([]);
@@ -1174,23 +1390,65 @@ function BookingModal({ spot, onClose, onSubmit, date, setDate, time, setTime, d
     const intervalId = window.setInterval(refreshSlots, 15000);
     return () => { active = false; window.clearInterval(intervalId); };
   }, [spot.id, date]);
+  useEffect(() => {
+    let active = true;
+    request(`/spots/${spot.id}`).then((details) => {
+      if (active) setSpotReviews(details.reviews || []);
+    }).catch((error) => {
+      if (active) setSelectionError(error.message);
+    });
+    return () => { active = false; };
+  }, [spot.id]);
   function toggleAddon(id) {
     const numericId = Number(id);
     setAddonIds(addonIds.includes(numericId) ? addonIds.filter((selected) => selected !== numericId) : [...addonIds, numericId]);
   }
-  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="booking-modal"><button className="modal-close" onClick={onClose}><X size={19} /></button><span className="section-kicker">PESAN TEMPAT</span><h2>{spot.name}</h2><p className="booking-location"><MapPin size={14} />{spot.address}</p>
-    <form onSubmit={onSubmit}>
-      <div className="form-grid"><label>Tanggal booking<input type="date" value={date} min={localDateString()} onChange={(event) => setDate(event.target.value)} required /></label><label>Durasi<select value={duration} onChange={(event) => setDuration(Number(event.target.value))}><option value="1">1 jam</option><option value="2">2 jam</option><option value="3">3 jam</option><option value="4">4 jam</option></select></label></div>
-      <div className="booking-slot-heading"><b>Pilih jam mulai</b><small>Jam abu-abu/terisi tidak dapat dipesan.</small></div>
-      {slotsError && <p className="error-message">{slotsError}</p>}
-      <div className="booking-slot-grid">{slots.map((slot) => <button key={slot.time} type="button" disabled={!['available', 'open_split'].includes(slot.status)} className={`booking-slot ${slot.status} ${time === slot.time && slot.status === 'available' ? 'selected' : ''}`} onClick={() => slot.status === 'open_split' ? onJoinSplit(slot.bookingId) : setTime(slot.time)} title={slot.label}>{slot.status === 'booked' && <LockKeyhole size={12} />}<b>{slot.time}</b><small>{slot.label}</small></button>)}</div>
-      {user?.role === 'mahasiswa' && [1, 2, 3, 5].includes(Number(spot.categoryId)) && Number(spot.capacity) > 1 && <div className="booking-type-toggle"><button type="button" className={type === 'reguler' ? 'active' : ''} onClick={() => setType('reguler')}>Reguler</button><button type="button" className={type === 'patungan_mahasiswa' ? 'active' : ''} onClick={() => setType('patungan_mahasiswa')}>Buka patungan</button></div>}
-      {localAds.length > 0 && <div className="checkout-addons"><b>Add-on lokal · radius 3 km</b>{localAds.map((ad) => <label key={ad.id}><input type="checkbox" checked={addonIds.includes(Number(ad.id))} onChange={() => toggleAddon(ad.id)} /><span>{ad.item}<small>{ad.business}</small></span><strong>{money(ad.price)}</strong></label>)}</div>}
-      <div className="price-summary"><span>{money(spot.price)} × {duration} jam{addonTotal ? ` + ${money(addonTotal)} add-on` : ''}</span><b>{money(total)}</b>{type === 'patungan_mahasiswa' && <small>Estimasi per orang {money(Math.ceil(total / selectedCapacity))} + biaya layanan Rp1.000 · maksimal {selectedCapacity} orang</small>}</div>
-      {message && <p className={message.includes('berhasil') ? 'success-message' : 'error-message'}>{message}</p>}
-      <button className="primary-button full-button" type="submit">Konfirmasi booking <ArrowRight size={17} /></button>
-    </form><p className="secure-note"><ShieldCheck size={14} /> Jadwal dicek otomatis agar tidak bentrok.</p>
-  </section></div>;
+  return <main className="content-wrap selection-page">
+    <div className="selection-page-heading"><button className="detail-back-button" onClick={onBack}><ArrowRight size={15} /> Kembali</button><span className="section-kicker">PILIH PAKET & SLOT</span><h1>Paket sewa ruang / lapangan</h1><p>Pilih jadwal yang paling pas untuk aktivitasmu.</p></div>
+    <nav className="detail-anchor-tabs"><a href="#selection-summary">Ringkasan</a><a href="#selection-reviews">Ulasan</a><a href="#selection-facilities">Fasilitas</a><a href="#selection-slots">Slot & Paket</a><a href="#selection-location">Lokasi</a><a href="#selection-policy">Kebijakan</a></nav>
+    <section id="selection-summary" className="package-card"><VenueImage spot={spot} alt={`Foto ${spot.name}`} /><div className="package-card-info"><span className="booking-category">{spot.category}</span><h2>{spot.name}</h2><p><MapPin size={14} /> {spot.address}</p><div className="package-facts"><span><Users size={15} /> Kapasitas {spot.capacity} orang</span><span><Home size={15} /> {spot.facilities?.indoor ? 'Indoor' : 'Indoor / outdoor'}</span><span><ShieldCheck size={15} /> Area terkelola mitra</span></div><div id="selection-facilities" className="package-badges">{Object.entries(spot.facilities || {}).filter(([, value]) => Boolean(value)).slice(0, 7).map(([name]) => <span key={name}><Check size={12} /> {prettyFacilityName(name)}</span>)}</div></div></section>
+    <div className="selection-grid">
+      <section id="selection-slots" className="detail-info-card selection-slot-card"><div className="section-heading detail-section-heading"><div><span className="section-kicker">JADWAL REAL-TIME</span><h2>Pilih slot jam kosong</h2></div><span>{slots.filter((slot) => slot.status === 'available').length} slot tersedia</span></div>
+        <div className="selection-controls"><label>Tanggal booking<input type="date" value={date} min={localDateString()} onChange={(event) => setDate(event.target.value)} /></label><label>Durasi<select value={duration} onChange={(event) => setDuration(Number(event.target.value))}><option value="1">1 jam</option><option value="2">2 jam</option><option value="3">3 jam</option><option value="4">4 jam</option></select></label></div>
+        {slotsError && <p className="error-message">{slotsError}</p>}<div className="booking-slot-grid">{slots.map((slot) => {
+          const canUse = slotIsAvailable(slot.time);
+          return <button key={slot.time} type="button" disabled={!canUse && slot.status !== 'open_split'} className={`booking-slot ${slot.status} ${time === slot.time && canUse ? 'selected' : ''}`} onClick={() => slot.status === 'open_split' ? onJoinSplit(slot.bookingId) : (setTime(slot.time), setSelectionError(''))} title={slot.label}><b>{slot.time}</b><small>{canUse ? `${duration} jam kosong` : slot.label}</small></button>;
+        })}</div>
+        {user?.role === 'mahasiswa' && [1, 2, 3, 5].includes(Number(spot.categoryId)) && Number(spot.capacity) > 1 && <div className="booking-type-toggle"><button type="button" className={type === 'reguler' ? 'active' : ''} onClick={() => setType('reguler')}>Reguler</button><button type="button" className={type === 'patungan_mahasiswa' ? 'active' : ''} onClick={() => setType('patungan_mahasiswa')}>Patungan Mahasiswa · Split-Bill</button></div>}
+      </section>
+      <aside className="selection-side"><section className="detail-info-card"><span className="section-kicker">RINGKASAN HARGA</span><h3>{money(spot.price)} / jam</h3><p>{money(spot.price)} × {duration} jam{addonTotal ? ` + ${money(addonTotal)} add-on` : ''}</p><div className="selection-total"><span>Total sementara</span><b>{money(total)}</b></div>{type === 'patungan_mahasiswa' && <small>Estimasi per orang {money(Math.ceil(total / selectedCapacity))} + biaya layanan Rp1.000.</small>}</section>
+        {localAds.length > 0 && <section className="detail-info-card checkout-addons"><b>Add-on lokal terdekat</b>{localAds.map((ad) => <label key={ad.id}><input type="checkbox" checked={addonIds.includes(Number(ad.id))} onChange={() => toggleAddon(ad.id)} /><span>{ad.item}<small>{ad.business}</small></span><strong>{money(ad.price)}</strong></label>)}</section>}
+        <section id="selection-policy" className="detail-info-card selection-policy"><ShieldCheck size={17} /><span>Bisa reschedule maksimal H-1 sesuai ketersediaan jadwal.</span><a href="#selection-facilities">Lihat detail fasilitas & ulasan <ArrowRight size={13} /></a></section>
+        {selectionError && <p className="error-message">{selectionError}</p>}
+        <button className="primary-button selection-continue" onClick={() => {
+          if (!slotIsAvailable(time)) { setSelectionError('Slot yang dipilih tidak lagi kosong untuk durasi tersebut. Pilih slot lain.'); return; }
+          onContinue();
+        }}>PILIH JADWAL <ArrowRight size={16} /></button>
+      </aside>
+    </div>
+    <section id="selection-reviews" className="detail-info-card selection-reviews"><div className="section-heading detail-section-heading"><div><span className="section-kicker">CERITA PENGUNJUNG</span><h2>Ulasan tempat ini</h2></div><span>{spotReviews.length} ulasan</span></div>{spotReviews.length ? <div className="detail-review-grid">{spotReviews.slice(0, 3).map((review, index) => <article key={`${review.name}-${index}`}><div><b>{review.name}</b><span><Star size={13} fill="currentColor" /> {review.rating}/5</span></div><small>Wi-Fi {review.wifi || '—'}/5</small><p>{review.comment || 'Pengalaman menyenangkan.'}</p></article>)}</div> : <p className="detail-long-description">Belum ada ulasan untuk tempat ini.</p>}</section>
+    <span id="selection-location" className="selection-location-note"><MapPin size={14} /> {spot.district}, {spot.city}</span>
+  </main>;
+}
+
+function BookingConfirmationPage({ spot, date, time, duration, type, addonIds, ads, message, onBack, onSubmit }) {
+  const addonTotal = nearbyAds(spot, ads).filter((ad) => addonIds.includes(Number(ad.id))).reduce((sum, ad) => sum + Number(ad.price), 0);
+  const total = Number(spot.price) * duration + addonTotal;
+  const endTime = `${String(Number(time.slice(0, 2)) + duration).padStart(2, '0')}:${time.slice(3)}`;
+  const facilities = Object.entries(spot.facilities || {}).filter(([, value]) => Boolean(value)).slice(0, 6);
+  return <main className="checkout-page">
+    <section className="checkout-stepper"><div className="step-active"><span>1</span> Pesan</div><i /><div><span>2</span> Bayar</div></section>
+    <div className="checkout-content"><span className="section-kicker">KONFIRMASI PESANAN</span><h1>Periksa kembali ringkasan jadwal & ruang pilihan Anda</h1>
+      <article className="checkout-confirm-card"><div className="checkout-confirm-title"><VenueImage spot={spot} alt={`Foto ${spot.name}`} /><div><span>{spot.category}</span><h2>{spot.name}</h2><small><MapPin size={14} /> {spot.address}</small></div></div>
+        <div className="checkout-timeline"><div><small>MULAI AKTIVITAS</small><b>{date}</b><strong>{time}</strong></div><span>{duration} jam</span><div><small>SELESAI AKTIVITAS</small><b>{date}</b><strong>{endTime}</strong></div></div>
+        <div className="checkout-detail-grid"><div><small>Jenis booking</small><b>{type === 'patungan_mahasiswa' ? 'Patungan Mahasiswa' : 'Reguler'}</b></div><div><small>Durasi</small><b>{duration} jam</b></div><div><small>Kapasitas</small><b>{spot.capacity} orang</b></div><div><small>Kebijakan</small><b>Bisa reschedule maksimal H-1</b></div></div>
+        <div className="checkout-included"><b>Fasilitas termasuk</b><div>{facilities.map(([name]) => <span key={name}><Check size={12} /> {prettyFacilityName(name)}</span>)}</div></div>
+        <div className="checkout-confirm-total"><div><small>Total pembayaran</small><b>{money(total)}</b></div><span>{money(spot.price)} × {duration} jam{addonTotal ? ` + add-on ${money(addonTotal)}` : ''}</span></div>
+      </article>
+      {message && <p className="error-message">{message}</p>}
+      <div className="checkout-actions"><button className="outline-button" onClick={onBack}>Ubah pilihan</button><form onSubmit={onSubmit}><button className="primary-button" type="submit">Lanjut ke Pembayaran <ArrowRight size={16} /></button></form></div>
+    </div>
+  </main>;
 }
 
 function EmptyState({ title, detail, action }) {
