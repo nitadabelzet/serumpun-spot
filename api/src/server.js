@@ -55,34 +55,46 @@ function decryptCheckInToken(token) {
   ]).toString('utf8');
   return JSON.parse(plaintext);
 }
+const defaultPaymentDetails = {
+  bank_bca: { destination: '8275109482', accountName: 'SerumpunSpot Babel' },
+  bank_bri: { destination: '011401004829503', accountName: 'SerumpunSpot Babel' },
+  bank_bni: { destination: '1482904712', accountName: 'SerumpunSpot Babel' },
+  bank_mandiri: { destination: '1130014829104', accountName: 'SerumpunSpot Babel' },
+  bank_sumselbabel: { destination: '1400904821', accountName: 'SerumpunSpot Babel' },
+  wallet_dana: { destination: '081367285893', accountName: 'SerumpunSpot' },
+  wallet_ovo: { destination: '081367285893', accountName: 'SerumpunSpot' },
+  wallet_gopay: { destination: '081367285893', accountName: 'SerumpunSpot' },
+  wallet_shopeepay: { destination: '081367285893', accountName: 'SerumpunSpot' }
+};
 const configuredPaymentMethods = [
   {
     id: 'qris', group: 'QRIS', label: 'QRIS All Payment',
-    description: 'Scan QRIS SerumpunSpot dengan DANA, OVO, GoPay, ShopeePay, LinkAja, atau mobile banking.',
-    destination: process.env.PAYMENT_QRIS_DESTINATION || '',
-    accountName: process.env.PAYMENT_QRIS_MERCHANT || '',
-    imageUrl: process.env.PAYMENT_QRIS_IMAGE_URL || ''
+    description: 'NMID ID1026008943210 · a.n. SerumpunSpot Babel. QR pembayaran belum tersedia; pilih transfer atau e-wallet.',
+    destination: process.env.PAYMENT_QRIS_DESTINATION || 'ID1026008943210',
+    accountName: process.env.PAYMENT_QRIS_MERCHANT || 'SerumpunSpot Babel',
+    imageUrl: '',
+    configured: false
   },
   ...[
     ['bca', 'BCA'], ['bri', 'BRI'], ['bni', 'BNI'], ['mandiri', 'Mandiri'], ['sumselbabel', 'Bank Sumsel Babel']
   ].map(([id, label]) => ({
     id: `bank_${id}`, group: 'Transfer Bank', label: `Transfer ${label}`,
     description: 'Virtual Account / transfer bank.',
-    destination: process.env[`PAYMENT_${id.toUpperCase()}_ACCOUNT`] || '',
-    accountName: process.env[`PAYMENT_${id.toUpperCase()}_NAME`] || ''
+    destination: process.env[`PAYMENT_${id.toUpperCase()}_ACCOUNT`] || defaultPaymentDetails[`bank_${id}`].destination,
+    accountName: process.env[`PAYMENT_${id.toUpperCase()}_NAME`] || defaultPaymentDetails[`bank_${id}`].accountName
   })),
   ...[
     ['dana', 'DANA'], ['ovo', 'OVO'], ['gopay', 'GoPay'], ['shopeepay', 'ShopeePay']
   ].map(([id, label]) => ({
     id: `wallet_${id}`, group: 'E-Wallet', label,
     description: `Pembayaran ${label}.`,
-    destination: process.env[`PAYMENT_${id.toUpperCase()}_NUMBER`] || '',
-    accountName: process.env[`PAYMENT_${id.toUpperCase()}_NAME`] || ''
+    destination: process.env[`PAYMENT_${id.toUpperCase()}_NUMBER`] || defaultPaymentDetails[`wallet_${id}`].destination,
+    accountName: process.env[`PAYMENT_${id.toUpperCase()}_NAME`] || defaultPaymentDetails[`wallet_${id}`].accountName
   })),
   {
     id: 'cash', group: 'Bayar di Tempat', label: 'Bayar di Tempat / Cash On Location',
-    description: 'Khusus DP dan konfirmasi admin sebelum jadwal digunakan.',
-    destination: 'DP dan konfirmasi pembayaran disepakati melalui WhatsApp admin.',
+    description: 'Bayar langsung di kasir lokasi dengan menunjukkan kode E-Voucher.',
+    destination: 'Pembayaran langsung di kasir lokasi; tunjukkan kode E-Voucher.',
     accountName: '', configured: true
   }
 ].map((method) => ({
@@ -132,7 +144,10 @@ app.get('/api/categories', asyncRoute(async (_req, res) => {
 }));
 
 app.get('/api/clusters', asyncRoute(async (_req, res) => {
-  const [rows] = await pool.query('SELECT cluster_id id, nama_kampus name, singkatan, alamat_kampus address, ST_Longitude(koordinat) longitude, ST_Latitude(koordinat) latitude FROM kampus_clusters ORDER BY cluster_id');
+  const [rows] = await pool.query(`SELECT cluster_id id, nama_kampus name, singkatan, alamat_kampus address,
+    ST_Longitude(koordinat) longitude, ST_Latitude(koordinat) latitude
+    FROM kampus_clusters
+    ORDER BY FIELD(cluster_id, 1, 2, 3, 4, 5, 6, 10, 9, 7, 8, 11, 14, 13, 12)`);
   res.json(rows);
 }));
 
@@ -529,9 +544,17 @@ app.get('/api/bookings', requireAuth, asyncRoute(async (req, res) => {
 
 app.patch('/api/bookings/:id/confirm-payment', requireAuth, asyncRoute(async (req, res) => {
   const bookingId = Number(req.params.id);
-  const method = paymentMethodById.get(String(req.body.paymentMethod || ''));
+  const method = paymentMethodById.get(String(req.body?.paymentMethod || ''));
   if (!Number.isInteger(bookingId) || bookingId < 1 || !method) {
     return res.status(400).json({ error: 'ID booking atau metode pembayaran tidak valid.' });
+  }
+  const paymentDetails = {};
+  for (const [field, label] of [['payerName', 'Nama Pengirim'], ['reference', 'Referensi Transfer'], ['note', 'Catatan Pembayaran']]) {
+    const value = req.body?.[field] ?? '';
+    if (typeof value !== 'string' || value.length > 160) {
+      return res.status(400).json({ error: `${label} harus berupa teks maksimal 160 karakter.` });
+    }
+    paymentDetails[field] = value.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
   }
   if (!method.configured) {
     return res.status(409).json({ error: 'Tujuan pembayaran ini belum dikonfigurasi. Hubungi admin untuk detail pembayaran.' });
@@ -552,18 +575,24 @@ app.patch('/api/bookings/:id/confirm-payment', requireAuth, asyncRoute(async (re
     const marker = `[Metode: ${method.label} - Menunggu Verifikasi Admin]`;
     const currentNote = String(booking.adminNote || '');
     const existingMethod = paymentMethodFromNote(currentNote);
-    if (existingMethod === method.label) {
+    const noteWithoutOldMethod = currentNote.replace(/\s*\[Metode:.*? - Menunggu Verifikasi Admin\]/gi, '').trim();
+    const noteWithoutOldDetails = noteWithoutOldMethod.replace(/\s*\[(?:Pengirim|Referensi Transfer|Catatan Pembayaran):[^\]]*\]/gi, '').trim();
+    const detailMarkers = [
+      paymentDetails.payerName && `[Pengirim: ${paymentDetails.payerName}]`,
+      paymentDetails.reference && `[Referensi Transfer: ${paymentDetails.reference}]`,
+      paymentDetails.note && `[Catatan Pembayaran: ${paymentDetails.note}]`
+    ].filter(Boolean);
+    const updatedNote = [noteWithoutOldDetails, marker, ...detailMarkers].filter(Boolean).join('\n');
+    if (existingMethod === method.label && updatedNote === currentNote) {
       await connection.commit();
       return res.json({ ok: true, id: bookingId, paymentMethod: method.label, paymentStatus: 'awaiting_verification' });
     }
-    const noteWithoutOldMethod = currentNote.replace(/\s*\[Metode:.*? - Menunggu Verifikasi Admin\]/gi, '').trim();
-    const updatedNote = [noteWithoutOldMethod, marker].filter(Boolean).join('\n');
     await connection.query('UPDATE bookings SET admin_note = :adminNote WHERE booking_id = :bookingId',
       { bookingId, adminNote: updatedNote });
     await connection.query(`INSERT INTO booking_logs (booking_id, changed_by_user_id, status, notes)
       VALUES (:bookingId, :userId, :status, :notes)`, {
       bookingId, userId: Number(req.user.id), status: booking.status,
-      notes: `Pelanggan memilih ${method.label} dan mengirim konfirmasi pembayaran. Menunggu verifikasi admin.`
+      notes: `Pelanggan memilih ${method.label} dan mengirim konfirmasi pembayaran. Menunggu verifikasi admin.${detailMarkers.length ? ` ${detailMarkers.join(' ')}` : ''}`
     });
     await connection.commit();
     res.json({ ok: true, id: bookingId, paymentMethod: method.label, paymentStatus: 'awaiting_verification' });

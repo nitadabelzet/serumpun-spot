@@ -49,6 +49,10 @@ function money(value) {
   return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(value) || 0);
 }
 
+function campusShortName(cluster) {
+  return Number(cluster?.id) === 6 ? 'Poltekkes Kemenkes Pangkalpinang' : cluster?.singkatan;
+}
+
 function pricePerHour(value) {
   return Number(value) === 0 ? 'Gratis' : `${money(value)}<small> / jam</small>`;
 }
@@ -65,6 +69,35 @@ function pinIcon(price) {
 function MapPicker({ onPick }) {
   useMapEvents({ click(event) { onPick(event.latlng); } });
   return null;
+}
+
+function googleMapsUrl(spot) {
+  const latitude = Number(spot?.latitude);
+  const longitude = Number(spot?.longitude);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  return `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`;
+}
+
+function PageBreadcrumb({ page, spot, navigate }) {
+  const trails = {
+    search: [{ label: 'Eksplorasi', page: 'search' }],
+    detail: [{ label: 'Eksplorasi', page: 'search' }, { label: 'Detail tempat', page: 'detail' }],
+    selection: [{ label: 'Eksplorasi', page: 'search' }, { label: spot?.name || 'Tempat', page: 'detail' }, { label: 'Pilih jadwal', page: 'selection' }],
+    checkout: [{ label: 'Eksplorasi', page: 'search' }, { label: spot?.name || 'Tempat', page: 'detail' }, { label: 'Konfirmasi pesanan', page: 'checkout' }],
+    bookings: [{ label: 'Pesanan & jadwal', page: 'bookings' }],
+    promos: [{ label: 'Promo KTM', page: 'promos' }],
+    splits: [{ label: 'Patungan sewa', page: 'splits' }],
+    partner: [{ label: 'Jadi mitra', page: 'partner' }],
+    admin: [{ label: 'Dashboard pengelola', page: 'admin' }]
+  };
+  const trail = trails[page] || [];
+  return <nav className="app-breadcrumb" aria-label="Breadcrumb">
+    <button onClick={() => navigate('home')}>Beranda</button>
+    {trail.map((item, index) => <span className="breadcrumb-segment" key={`${item.label}-${index}`}>
+      <ChevronRight size={14} />
+      {item.page && <button onClick={() => navigate(item.page)} aria-current={index === trail.length - 1 ? 'page' : undefined}>{item.label}</button>}
+    </span>)}
+  </nav>;
 }
 
 function App() {
@@ -132,6 +165,7 @@ function App() {
   }
 
   useEffect(() => { loadCore(); }, []);
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'smooth' }); }, [page]);
 
   const filteredSpots = useMemo(() => spots.filter((spot) => {
     const categoryMatches = !selectedCategory || Number(spot.categoryId) === Number(selectedCategory);
@@ -163,10 +197,10 @@ function App() {
     catch (loadError) { setError(loadError.message); }
   }
 
-  async function confirmPayment(bookingId, paymentMethod) {
+  async function confirmPayment(bookingId, paymentMethod, details = {}) {
     const result = await request(`/bookings/${bookingId}/confirm-payment`, {
       method: 'PATCH',
-      body: JSON.stringify({ paymentMethod })
+      body: JSON.stringify({ paymentMethod, ...details })
     });
     await loadBookings();
     setNotice('Konfirmasi pembayaran tersimpan. WhatsApp admin siap dibuka.');
@@ -237,12 +271,13 @@ function App() {
   async function findSpots(overrides = {}) {
     setPage('search');
     const activeCategory = overrides.category === undefined ? selectedCategory : overrides.category;
+    const activeCampus = overrides.clusterId === undefined ? campus : String(overrides.clusterId);
     const params = new URLSearchParams();
     if (activeCategory) params.set('category', String(activeCategory));
     if (searchText) params.set('q', searchText);
-    if (campus !== 'all') params.set('clusterId', campus);
+    if (activeCampus !== 'all') params.set('clusterId', activeCampus);
     params.set('date', bookingDate);
-    const cluster = clusters.find((item) => Number(item.id) === Number(campus)) || clusters[0];
+    const cluster = clusters.find((item) => Number(item.id) === Number(activeCampus)) || clusters[0];
     if ((radius > 0 || sortOrder === 'distance') && cluster) {
       params.set('lat', String(cluster.latitude));
       params.set('lng', String(cluster.longitude));
@@ -538,6 +573,7 @@ function App() {
       {dbDisconnected && <div className="connection-alert"><CircleHelp size={17} /> API/database belum terhubung: {error || 'pastikan MySQL aktif, database sudah diimpor, dan API berjalan di port 4000.'}</div>}
       {!dbDisconnected && error && <div className="connection-alert"><CircleHelp size={17} /> {error}</div>}
       {notice && <button className="notice-toast" onClick={() => setNotice('')}><Check size={16} /> {notice} <X size={15} /></button>}
+      {page !== 'home' && <PageBreadcrumb page={page} spot={bookingSpot || detailSpot} navigate={navigate} />}
 
       {page === 'home' && <HomePage
         selectedCategory={selectedCategory} setSelectedCategory={setSelectedCategory}
@@ -606,7 +642,7 @@ function App() {
       {loginOpen && <LoginModal onClose={() => setLoginOpen(false)} onDemoLogin={demoLogin} onLogin={credentialLogin} onRegister={registerCustomer} clusters={clusters} />}
       {paymentBooking && <PaymentModal
         booking={paymentBooking} user={user} onClose={() => setPaymentBooking(null)}
-        onConfirm={confirmPayment}
+        onConfirm={confirmPayment} onViewBookings={() => { setPaymentBooking(null); navigate('bookings'); }}
       />}
       {qrBooking && <BookingQRCodeModal booking={qrBooking} onClose={() => setQrBooking(null)} />}
       {compareOpen && <CompareModal
@@ -620,6 +656,8 @@ function App() {
 
 function HomePage(props) {
   const { selectedCategory, setSelectedCategory, searchText, setSearchText, campus, setCampus, clusters, bookingDate, setBookingDate, bookingTime, setBookingTime, duration, setDuration, spots, vouchers, categoriesData, findSpots, navigate, copyPromo, reserve, openDetails, selectTime, compareIds, toggleCompare, joinSplit } = props;
+  const campusCarouselRef = useRef(null);
+  const campusIcons = [GraduationCap, Building2, BookOpen, Building, Home, Map];
   return <>
     <section className="hero">
       <div className="hero-decor decor-one" /><div className="hero-decor decor-two" />
@@ -634,14 +672,14 @@ function HomePage(props) {
               const known = categories.find((category) => category.id === Number(item.id));
               const Icon = known?.Icon || MapPin;
               return <button key={item.id} className={Number(selectedCategory) === Number(item.id) ? 'search-tab selected' : 'search-tab'} onClick={() => setSelectedCategory(Number(item.id))}>
-                <span className="feature-icon-badge sky"><Icon size={17} /></span>{known?.title || item.name.replace('Lapangan ', '')}
+                <span className="feature-icon-badge sky"><Icon size={18} /></span>{known?.title || item.name.replace('Lapangan ', '')}
               </button>;
             })}
           </div>
           <div className="search-fields">
-            <label className="field-box location-field"><span className="field-icon"><MapPin size={19} /></span><span className="field-content"><small>DESTINASI</small><select value={campus} onChange={(event) => setCampus(event.target.value)}><option value="all">Semua wilayah Bangka Belitung</option>{clusters.map((cluster) => <option key={cluster.id} value={cluster.id}>{cluster.singkatan} · {cluster.name}</option>)}</select></span><ChevronDown size={16} /></label>
+            <label className="field-box location-field"><span className="field-icon"><MapPin size={19} /></span><span className="field-content"><small>DESTINASI</small><select value={campus} onChange={(event) => setCampus(event.target.value)}><option value="all">Semua wilayah Bangka Belitung</option>{clusters.map((cluster) => <option key={cluster.id} value={cluster.id}>{cluster.singkatan} · {cluster.name}</option>)}</select></span><ChevronDown className="field-chevron" size={16} /></label>
             <label className="field-box"><span className="field-icon"><CalendarDays size={19} /></span><span className="field-content"><small>TANGGAL</small><input type="date" value={bookingDate} onChange={(event) => setBookingDate(event.target.value)} /></span></label>
-            <label className="field-box time-field"><span className="field-icon"><Clock3 size={19} /></span><span className="field-content"><small>JAM & DURASI</small><span className="time-controls"><input type="time" value={bookingTime} onChange={(event) => setBookingTime(event.target.value)} /><select value={duration} onChange={(event) => setDuration(Number(event.target.value))}><option value="1">1 jam</option><option value="2">2 jam</option><option value="3">3 jam</option><option value="4">4 jam</option></select></span></span></label>
+            <label className="field-box time-field"><span className="field-icon"><Clock3 size={19} /></span><span className="field-content"><small>JAM & DURASI</small><span className="time-controls"><input type="time" value={bookingTime} onChange={(event) => setBookingTime(event.target.value)} /><select value={duration} onChange={(event) => setDuration(Number(event.target.value))}><option value="1">1 jam</option><option value="2">2 jam</option><option value="3">3 jam</option><option value="4">4 jam</option></select><ChevronDown className="field-chevron" size={15} /></span></span></label>
             <button className="search-cta" onClick={findSpots}><Search size={20} /> Cari spot</button>
           </div>
         </div>
@@ -652,10 +690,16 @@ function HomePage(props) {
     <main className="content-wrap">
       <section className="campus-strip">
         <div><small>LOKASI FAVORIT</small><h2>Mulai dari klaster kampusmu</h2></div>
-        <div className="campus-chips">{clusters.slice(0, 6).map((item, index) => {
-          const CampusIcon = [GraduationCap, Building2, BookOpen, Building, Home, Map][index] || Building2;
-          return <button key={item.id} onClick={() => { setCampus(String(item.id)); navigate('search'); }} className={Number(campus) === Number(item.id) ? 'campus-chip active' : 'campus-chip'}><span className="feature-icon-badge aqua"><CampusIcon size={17} /></span>{item.singkatan} <ArrowRight size={14} /></button>;
-        })}</div>
+        <div className="campus-carousel">
+          <div className="campus-chips" ref={campusCarouselRef}>{clusters.map((item, index) => {
+            const CampusIcon = campusIcons[index % campusIcons.length];
+            return <button key={item.id} onClick={() => { setCampus(String(item.id)); findSpots({ clusterId: item.id }); }} className={Number(campus) === Number(item.id) ? 'campus-chip active' : 'campus-chip'}><span className="feature-icon-badge aqua"><CampusIcon size={17} /></span>{campusShortName(item)} <ArrowRight size={14} /></button>;
+          })}</div>
+          <div className="campus-carousel-controls">
+            <button type="button" aria-label="Geser daftar kampus ke kiri" onClick={() => campusCarouselRef.current?.scrollBy({ left: -300, behavior: 'smooth' })}><ChevronLeft size={17} /></button>
+            <button type="button" aria-label="Geser daftar kampus ke kanan" onClick={() => campusCarouselRef.current?.scrollBy({ left: 300, behavior: 'smooth' })}><ChevronRight size={17} /></button>
+          </div>
+        </div>
       </section>
 
       <section className="section-block promo-section">
@@ -685,7 +729,7 @@ function photoFor(spot) {
 }
 
 function fallbackPhotoFor(spot) {
-  const fallbackIds = { 1: 1, 2: 2, 3: 11, 4: 14, 5: 18, 6: 20, 7: 4 };
+  const fallbackIds = { 1: 5, 2: 8, 3: 12, 4: 15, 5: 18, 6: 20, 7: 23 };
   const photoId = fallbackIds[Number(spot.categoryId)] || 1;
   return `/photos/spot-${String(photoId).padStart(2, '0')}.jpg`;
 }
@@ -742,7 +786,7 @@ function SpotCard({ spot, index = 0, reserve, openDetails, selectTime, date, com
           {slot.status === 'booked' && <LockKeyhole size={10} />}{slot.time}
         </button>)}</div>
       </div>
-      <div className="spot-card-bottom"><div className="spot-price" dangerouslySetInnerHTML={{ __html: pricePerHour(spot.price) }} /><span className="spot-actions"><button className="detail-button" onClick={() => openDetails(spot)}>Detail</button><button className="small-book-button" onClick={() => reserve(spot)}>Pesan <ArrowRight size={15} /></button></span></div>
+      <div className="spot-card-bottom"><div className="spot-price-group"><div className="spot-price" dangerouslySetInnerHTML={{ __html: pricePerHour(spot.price) }} />{googleMapsUrl(spot) && <a className="spot-map-link" href={googleMapsUrl(spot)} target="_blank" rel="noopener noreferrer"><MapPin size={14} /> Buka di Google Maps</a>}</div><span className="spot-actions"><button className="detail-button" onClick={() => openDetails(spot)}>Detail</button><button className="small-book-button" onClick={() => reserve(spot)}>Pesan <ArrowRight size={15} /></button></span></div>
     </div>
   </article>;
 }
@@ -761,7 +805,7 @@ function SearchPage({ spots, categoriesData, selectedCategory, setSelectedCatego
     reload({ facilities: next });
   }
   return <main className="search-page">
-    <div className="search-page-header"><div><div className="breadcrumb">Beranda <span>/</span> Eksplorasi</div><h1>Temukan ruang terbaikmu</h1><p>Lokasi, kegiatan, dan ruang komunitas di Bangka Belitung.</p></div><button className="outline-button" onClick={() => setMapVisible(!mapVisible)}><MapPin size={16} /> {mapVisible ? 'Sembunyikan peta' : 'Tampilkan peta'}</button></div>
+    <div className="search-page-header"><div><h1>Temukan ruang terbaikmu</h1><p>Lokasi, kegiatan, dan ruang komunitas di Bangka Belitung.</p></div><button className="outline-button" onClick={() => setMapVisible(!mapVisible)}><MapPin size={16} /> {mapVisible ? 'Sembunyikan peta' : 'Tampilkan peta'}</button></div>
     <div className="result-controls"><div className="inline-search"><Search size={17} /><input placeholder="Cari tempat atau aktivitas" value={searchText} onChange={(event) => setSearchText(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && reload()} /><button onClick={reload}>Cari</button></div><select value={campus} onChange={(event) => setCampus(event.target.value)}><option value="all">Semua klaster kampus</option>{clusters.map((cluster) => <option key={cluster.id} value={cluster.id}>{cluster.singkatan} · {cluster.name}</option>)}</select><input className="date-filter" type="date" value={date} onChange={(event) => setDate(event.target.value)} /><select className="radius-filter" value={radius} onChange={(event) => setRadius(Number(event.target.value))}><option value="0">Semua jarak</option><option value="3000">Radius 3 km</option><option value="5000">Radius 5 km</option><option value="10000">Radius 10 km</option><option value="20000">Radius 20 km</option></select><button className="outline-button" onClick={reload}><Filter size={16} /> Terapkan</button></div>
     <div className="advanced-filters">
       <select aria-label="Rentang harga" value={priceRange} onChange={(event) => setPriceRange(event.target.value)}><option value="">Semua harga</option><option value="free">Gratis / hidden gem</option><option value="under50">Di bawah Rp50.000/jam</option><option value="50to100">Rp50.000–Rp100.000/jam</option><option value="over100">Di atas Rp100.000/jam</option></select>
@@ -772,10 +816,13 @@ function SearchPage({ spots, categoriesData, selectedCategory, setSelectedCatego
     <div className="category-pills"><button className={!selectedCategory ? 'category-pill active' : 'category-pill'} onClick={() => { setSelectedCategory(0); reload({ category: 0 }); }}>Semua kategori</button>{categoriesData.map((item) => {
       const known = categories.find((category) => category.id === Number(item.id));
       const CategoryIcon = known?.Icon || MapPin;
-      return <button key={item.id} className={Number(selectedCategory) === Number(item.id) ? 'category-pill active' : 'category-pill'} onClick={() => { const next = Number(selectedCategory) === Number(item.id) ? 0 : Number(item.id); setSelectedCategory(next); reload({ category: next }); }}><CategoryIcon size={15} /> {known?.title || item.name}</button>;
+      return <button key={item.id} className={Number(selectedCategory) === Number(item.id) ? 'category-pill active' : 'category-pill'} onClick={() => { const next = Number(selectedCategory) === Number(item.id) ? 0 : Number(item.id); setSelectedCategory(next); reload({ category: next }); }}><CategoryIcon size={18} /> {known?.title || item.name}</button>;
     })}</div>
     <div className={`results-layout ${mapVisible ? '' : 'list-only'}`}><section className="results-list"><div className="results-count"><b>{spots.length} tempat ditemukan</b><span><ArrowDownUp size={14} /> {sortOrder === 'recommended' ? 'Rekomendasi' : 'Urutan diperbarui'}</span></div>{spots.length ? spots.map((spot, index) => <SpotCard key={spot.id} spot={spot} index={index} reserve={reserve} openDetails={openDetails} selectTime={selectTime} date={date} compareIds={compareIds} toggleCompare={toggleCompare} joinSplit={joinSplit} />) : <EmptyState title="Tidak ada tempat yang cocok" detail="Ubah kata kunci atau pilih kategori lain." />}</section>
-      {mapVisible && <div className="map-panel"><MapContainer center={FALLBACK_CENTER} zoom={12} scrollWheelZoom className="leaflet-map"><TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />{regions.map((region) => <Polygon key={region.id} positions={region.geometry.coordinates[0].map(([longitude, latitude]) => [latitude, longitude])} pathOptions={{ color: '#0194F3', weight: 1, fillColor: '#0194F3', fillOpacity: 0.045, dashArray: '5 5' }}><Popup>{region.district}, {region.city}</Popup></Polygon>)}{spots.filter((spot) => Number.isFinite(spot.latitude) && Number.isFinite(spot.longitude)).map((spot) => <Marker key={spot.id} position={[spot.latitude, spot.longitude]} icon={pinIcon(spot.price)} eventHandlers={{ click: () => setActiveSpot(spot) }}><Popup><b>{spot.name}</b><br />{money(spot.price)} / jam</Popup></Marker>)}</MapContainer><div className="map-caption"><span className="map-legend" /> {spots.length} spot ditampilkan · {regions.length} batas wilayah</div>{activeSpot && <div className="map-selection"><button onClick={() => setActiveSpot(null)}><X size={15} /></button><b>{activeSpot.name}</b><span>{activeSpot.category} · {money(activeSpot.price)}/jam</span></div>}</div>}
+      {mapVisible && <div className="map-panel"><MapContainer center={FALLBACK_CENTER} zoom={12} scrollWheelZoom className="leaflet-map"><TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />{regions.map((region) => <Polygon key={region.id} positions={region.geometry.coordinates[0].map(([longitude, latitude]) => [latitude, longitude])} pathOptions={{ color: '#0194F3', weight: 1, fillColor: '#0194F3', fillOpacity: 0.045, dashArray: '5 5' }}><Popup>{region.district}, {region.city}</Popup></Polygon>)}{spots.filter((spot) => Number.isFinite(spot.latitude) && Number.isFinite(spot.longitude)).map((spot) => {
+        const mapUrl = googleMapsUrl(spot);
+        return <Marker key={spot.id} position={[spot.latitude, spot.longitude]} icon={pinIcon(spot.price)} eventHandlers={{ click: () => setActiveSpot(spot) }}><Popup><b>{spot.name}</b><br />{money(spot.price)} / jam<br />{mapUrl && <a className="map-popup-link" href={mapUrl} target="_blank" rel="noopener noreferrer">Buka di Google Maps <ExternalLink size={13} /></a>}</Popup></Marker>;
+      })}</MapContainer><div className="map-caption"><span className="map-legend" /> {spots.length} spot ditampilkan · {regions.length} batas wilayah</div>{activeSpot && <div className="map-selection"><button onClick={() => setActiveSpot(null)}><X size={15} /></button><b>{activeSpot.name}</b><span>{activeSpot.category} · {money(activeSpot.price)}/jam</span></div>}</div>}
     </div>
   </main>;
 }
@@ -891,15 +938,18 @@ async function copyText(text) {
   if (!copied) throw new Error('Clipboard tidak tersedia di browser ini.');
 }
 
-function PaymentModal({ booking, user, onClose, onConfirm }) {
+function PaymentModal({ booking, user, onClose, onConfirm, onViewBookings }) {
   const [methods, setMethods] = useState([]);
   const [adminWhatsappNumber, setAdminWhatsappNumber] = useState('6281367285893');
-  const [selectedId, setSelectedId] = useState('qris');
+  const [selectedId, setSelectedId] = useState('bank_bca');
+  const [step, setStep] = useState('method');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [whatsappUrl, setWhatsappUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(booking.paymentStatus === 'awaiting_verification');
+  const [payerName, setPayerName] = useState('');
+  const [reference, setReference] = useState('');
+  const [paymentNote, setPaymentNote] = useState('');
   const alreadyPaid = ['terkonfirmasi', 'selesai'].includes(booking.status);
   const selectedMethod = methods.find((method) => method.id === selectedId);
   const displayWhatsappNumber = adminWhatsappNumber.startsWith('62') ? `0${adminWhatsappNumber.slice(2)}` : adminWhatsappNumber;
@@ -915,7 +965,7 @@ function PaymentModal({ booking, user, onClose, onConfirm }) {
       setAdminWhatsappNumber(result.adminWhatsappNumber || '6281367285893');
       const previousMethod = result.methods.find((method) => method.label === booking.paymentMethod);
       if (previousMethod) setSelectedId(previousMethod.id);
-      else if (!result.methods.some((method) => method.id === 'qris')) setSelectedId(result.methods[0]?.id || '');
+      else setSelectedId(result.methods.find((method) => method.configured)?.id || '');
     }).catch((loadError) => setError(loadError.message));
   }, [booking.id, booking.paymentMethod]);
   function paymentMessage(method) {
@@ -927,8 +977,11 @@ function PaymentModal({ booking, user, onClose, onConfirm }) {
       `- Jadwal: ${String(booking.date).slice(0, 10)}, ${String(booking.startTime).slice(0, 5)} - ${String(booking.endTime).slice(0, 5)}`,
       `- Total Bayar: ${money(booking.total)}`,
       `- Metode Bayar: ${method.label}`,
+      payerName.trim() && `- Nama Pengirim: ${payerName.trim()}`,
+      reference.trim() && `- Referensi: ${reference.trim()}`,
+      paymentNote.trim() && `- Catatan: ${paymentNote.trim()}`,
       'Mohon segera diverifikasi ya, terima kasih.'
-    ].join('\n');
+    ].filter(Boolean).join('\n');
   }
   async function copyValue(value, label) {
     try {
@@ -937,32 +990,45 @@ function PaymentModal({ booking, user, onClose, onConfirm }) {
       setError('');
     } catch (copyError) { setError(copyError.message); }
   }
-  async function submitPayment() {
-    if (!selectedMethod) return;
-    const pendingWindow = window.open('about:blank', '_blank');
+  async function submitPayment(openWhatsApp = false) {
+    if (!selectedMethod?.configured) return;
+    const pendingWindow = openWhatsApp ? window.open('about:blank', '_blank') : null;
     setSubmitting(true);
     setError('');
     try {
-      await onConfirm(booking.id, selectedMethod.id);
+      await onConfirm(booking.id, selectedMethod.id, { payerName, reference, note: paymentNote });
       setConfirmed(true);
       const url = `https://wa.me/${adminWhatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(paymentMessage(selectedMethod))}`;
-      setWhatsappUrl(url);
       if (pendingWindow && !pendingWindow.closed) {
         pendingWindow.opener = null;
         pendingWindow.location.href = url;
       }
-      setMessage('Konfirmasi pembayaran tersimpan. Kirim pesan WhatsApp kepada admin untuk verifikasi.');
+      setStep('success');
+      setMessage('Konfirmasi pembayaran berhasil dicatat dan menunggu verifikasi admin.');
     } catch (confirmError) {
       if (pendingWindow && !pendingWindow.closed) pendingWindow.close();
       setError(confirmError.message);
     } finally { setSubmitting(false); }
   }
-  const whatsappAskLink = `https://wa.me/${adminWhatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Halo Admin SerumpunSpot, mohon informasi tujuan pembayaran untuk booking #${booking.id} (${booking.spot}).`)}`;
+  const whatsappAskLink = selectedMethod
+    ? `https://wa.me/${adminWhatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(paymentMessage(selectedMethod))}`
+    : '';
   const statusRow = { ...booking, paymentStatus: confirmed ? 'awaiting_verification' : booking.paymentStatus };
   return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-    <section className="payment-modal" aria-labelledby="payment-title">
+    {step === 'success'
+      ? <section className="payment-success-modal" role="dialog" aria-modal="true" aria-labelledby="payment-success-title">
+        <button className="modal-close" onClick={onClose} aria-label="Tutup"><X size={19} /></button>
+        <span className="payment-success-icon"><Check size={38} strokeWidth={3} /></span>
+        <span className="section-kicker">KONFIRMASI TERCATAT</span>
+        <h2 id="payment-success-title">Transaksi Berhasil!</h2>
+        <p>Konfirmasi pembayaran sudah tersimpan dan sedang menunggu verifikasi admin. QR check-in tersedia setelah booking dikonfirmasi.</p>
+        <div className="payment-success-summary"><span>Kode booking <b>SRMP-{String(booking.id).padStart(6, '0')}</b></span><span>Nominal <b>{money(booking.total)}</b></span><span>Metode <b>{selectedMethod?.label}</b></span></div>
+        {whatsappAskLink && <a className="whatsapp-send-button" href={whatsappAskLink} target="_blank" rel="noopener noreferrer">Kirim konfirmasi ke WhatsApp Admin ({displayWhatsappNumber}) <MessageCircle size={16} /></a>}
+        <button className="primary-button" onClick={onViewBookings}>Lihat E-Voucher & QR Code <ArrowRight size={17} /></button>
+      </section>
+      : <section className="payment-modal" role="dialog" aria-modal="true" aria-labelledby="payment-title">
       <button className="modal-close" onClick={onClose}><X size={19} /></button>
-      <div className="payment-stepper"><span><Check size={13} /> 1 Pesan</span><i /><b><span>2</span> Bayar</b></div>
+      <div className="payment-stepper"><span><Check size={13} /> 1 Pesan</span><i className={step === 'payment' ? 'step-done' : ''} /><b className={step === 'payment' ? 'step-current' : ''}><span>2</span> Bayar</b></div>
       <span className="section-kicker">INSTRUKSI PEMBAYARAN</span><h2 id="payment-title">Selesaikan pesananmu</h2>
       <div className="payment-receipt">
         <div><small>KODE BOOKING / E-VOUCHER</small><b>SRMP-{String(booking.id).padStart(6, '0')}</b></div>
@@ -972,41 +1038,62 @@ function PaymentModal({ booking, user, onClose, onConfirm }) {
       </div>
       <PaymentStatusBadge row={statusRow} />
       {(confirmed ? selectedMethod?.label : booking.paymentMethod) && <span className="payment-method-tag">Metode dipilih: {confirmed ? selectedMethod?.label : booking.paymentMethod}</span>}
-      <h3>Pilih metode pembayaran</h3>
-      {error && <p className="error-message">{error}</p>}
-      <div className="payment-method-groups">
-        {groups.map((group) => {
-          const Icon = group.Icon;
-          const groupMethods = group.ids.map((id) => methods.find((method) => method.id === id)).filter(Boolean);
-          if (!groupMethods.length) return null;
-          return <section className="payment-method-group" key={group.title}>
-            <h4><span><Icon size={16} /></span>{group.title}</h4>
-            {groupMethods.map((method) => {
-              const destination = [method.destination, method.accountName && `a.n. ${method.accountName}`].filter(Boolean).join(' · ');
-              const details = method.configured
-                ? [method.description, destination].filter(Boolean).join(' · ')
-                : `${method.description} Tujuan belum diatur; hubungi admin melalui WhatsApp.`;
-              return <div className={`payment-method-option ${selectedId === method.id ? 'selected' : ''}`} key={method.id}>
-                <label><input type="radio" name="payment-method" value={method.id} checked={selectedId === method.id} onChange={() => { setSelectedId(method.id); setMessage(''); }} /><span><b>{method.label}</b><small>{details}</small></span></label>
-                {method.imageUrl && method.configured && <img className="qris-image" src={method.imageUrl} alt="QRIS pembayaran SerumpunSpot" onError={(event) => { event.currentTarget.hidden = true; }} />}
-                <button className="copy-destination" disabled={!method.configured || !destination} onClick={() => copyValue(destination, 'Tujuan pembayaran')}><Copy size={13} /> Salin</button>
-              </div>;
-            })}
-          </section>;
-        })}
-      </div>
-      {message && <p className="success-message">{message}</p>}
-      <div className="payment-modal-actions">
-        {alreadyPaid
-          ? <p className="success-message"><BadgeCheck size={14} /> Pembayaran telah dikonfirmasi oleh pengelola.</p>
-          : selectedMethod?.configured
-            ? <button className="primary-button" disabled={submitting || !selectedMethod} onClick={submitPayment}>{submitting ? 'Menyimpan konfirmasi...' : 'Saya Sudah Membayar / Konfirmasi ke Admin'} <MessageCircle size={16} /></button>
-            : <a className="primary-button" href={whatsappAskLink} target="_blank" rel="noreferrer">Minta detail pembayaran <MessageCircle size={16} /></a>}
-        {whatsappUrl && <a className="whatsapp-send-button" href={whatsappUrl} target="_blank" rel="noreferrer">Kirim Bukti ke WhatsApp Admin ({displayWhatsappNumber}) <MessageCircle size={14} /></a>}
-        <button className="outline-button" disabled={!selectedMethod} onClick={() => selectedMethod && copyValue(paymentMessage(selectedMethod), 'Pesan konfirmasi')}><Copy size={14} /> Salin Pesan Konfirmasi</button>
-      </div>
-      <a className="payment-contact-link" href={whatsappAskLink} target="_blank" rel="noreferrer">Butuh bantuan? Hubungi Admin SerumpunSpot ({displayWhatsappNumber})</a>
-    </section>
+      {error && <p className="error-message" role="alert">{error}</p>}
+      {alreadyPaid
+        ? <div className="payment-already-paid"><BadgeCheck size={22} /><div><b>Pembayaran telah dikonfirmasi pengelola.</b><span>E-Voucher dan QR check-in tersedia di Pesanan & Jadwal.</span></div></div>
+        : step === 'method'
+          ? <>
+            <h3>Pilih metode pembayaran</h3>
+            <div className="payment-method-groups">
+              {groups.map((group) => {
+                const Icon = group.Icon;
+                const groupMethods = group.ids.map((id) => methods.find((method) => method.id === id)).filter(Boolean);
+                if (!groupMethods.length) return null;
+                return <section className="payment-method-group" key={group.title}>
+                  <h4><span><Icon size={18} /></span>{group.title}</h4>
+                  {groupMethods.map((method) => {
+                    const destination = [method.destination, method.accountName && `a.n. ${method.accountName}`].filter(Boolean).join(' · ');
+                    const details = method.configured
+                      ? [method.description, destination].filter(Boolean).join(' · ')
+                      : `${method.description} QR asli belum tersedia.`;
+                    return <div className={`payment-method-option ${selectedId === method.id ? 'selected' : ''} ${method.configured ? '' : 'unavailable'}`} key={method.id}>
+                      <label><input type="radio" name="payment-method" value={method.id} disabled={!method.configured} checked={selectedId === method.id} onChange={() => { setSelectedId(method.id); setMessage(''); }} /><span><b>{method.label}</b><small>{details}</small></span></label>
+                      <button className="copy-destination" disabled={!method.configured || !method.destination} onClick={() => copyValue(method.destination, 'Nomor tujuan')}><Copy size={15} /> Salin</button>
+                    </div>;
+                  })}
+                </section>;
+              })}
+            </div>
+            <div className="payment-modal-actions">
+              <button className="primary-button" disabled={alreadyPaid || !selectedMethod?.configured} onClick={() => { setStep('payment'); setError(''); }}>{alreadyPaid ? 'Pembayaran sudah terkonfirmasi' : 'Lanjut ke Pembayaran (Next)'} <ArrowRight size={17} /></button>
+              <a className="payment-contact-link" href={`https://wa.me/${adminWhatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Halo Admin SerumpunSpot, mohon informasi metode pembayaran untuk booking #${booking.id} (${booking.spot}).`)}`} target="_blank" rel="noopener noreferrer">Tanya admin metode pembayaran <MessageCircle size={15} /></a>
+            </div>
+          </>
+          : <>
+            <div className="payment-details-step">
+              <div className="payment-step-heading"><button className="outline-button" onClick={() => setStep('method')}><ChevronLeft size={17} /> Ganti metode</button><b>{selectedMethod?.label}</b></div>
+              <div className="payment-copy-row"><div><small>TOTAL TAGIHAN (TANPA BIAYA TAMBAHAN)</small><b>{money(booking.total)}</b></div><button className="outline-button" onClick={() => copyValue(String(Math.round(Number(booking.total))), 'Nominal pembayaran')}><Copy size={16} /> Salin Nominal</button></div>
+              <div className="payment-copy-row"><div><small>{selectedMethod?.id === 'qris' ? 'NMID / TUJUAN QRIS' : 'NOMOR TUJUAN PEMBAYARAN'}</small><b>{selectedMethod?.destination}</b><span>{selectedMethod?.accountName ? `a.n. ${selectedMethod.accountName}` : selectedMethod?.description}</span></div><button className="outline-button" onClick={() => copyValue(selectedMethod?.destination || '', 'Nomor tujuan')}><Copy size={16} /> Salin Nomor Tujuan</button></div>
+              {selectedMethod?.id === 'qris'
+                ? selectedMethod.imageUrl
+                  ? <img className="qris-image payment-qris-image" src={selectedMethod.imageUrl} alt="QRIS pembayaran SerumpunSpot" />
+                  : <p className="payment-qris-note">NMID saja tidak dapat dipakai untuk membuat QR pembayaran. QRIS dinonaktifkan sampai gambar/payload QR asli tersedia; silakan gunakan transfer bank atau e-wallet.</p>
+                : <p className="payment-no-fee-note">Jumlah di atas sama dengan total pesanan. Tidak ada biaya tersembunyi atau kode unik tambahan.</p>}
+              <div className="payment-detail-fields">
+                <label>Nama pengirim (opsional)<input maxLength="160" value={payerName} onChange={(event) => setPayerName(event.target.value)} placeholder="Nama sesuai rekening / e-wallet" /></label>
+                <label>Nomor referensi (opsional)<input maxLength="160" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Nomor referensi transfer" /></label>
+                <label>Catatan transfer (opsional)<textarea maxLength="160" value={paymentNote} onChange={(event) => setPaymentNote(event.target.value)} placeholder="Catatan tambahan untuk admin" rows="2" /></label>
+              </div>
+              {message && <p className="success-message">{message}</p>}
+            </div>
+            <div className="payment-modal-actions">
+              <button className="primary-button" disabled={submitting || !selectedMethod?.configured} onClick={() => submitPayment(false)}>{submitting ? 'Menyimpan konfirmasi...' : 'Konfirmasi Pembayaran Sekarang'} <Check size={17} /></button>
+              <button className="whatsapp-send-button" disabled={submitting || !selectedMethod?.configured} onClick={() => submitPayment(true)}>{submitting ? 'Menyimpan konfirmasi...' : `Minta Detail Pembayaran via WhatsApp (${displayWhatsappNumber})`} <MessageCircle size={17} /></button>
+              <button className="outline-button" disabled={!selectedMethod} onClick={() => selectedMethod && copyValue(paymentMessage(selectedMethod), 'Pesan konfirmasi')}><Copy size={16} /> Salin Pesan Konfirmasi</button>
+            </div>
+          </>}
+      <a className="payment-contact-link" href={`https://wa.me/${adminWhatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Halo Admin SerumpunSpot, mohon bantuan untuk booking #${booking.id}.`)}`} target="_blank" rel="noopener noreferrer">Butuh bantuan? Hubungi Admin SerumpunSpot ({displayWhatsappNumber})</a>
+    </section>}
   </div>;
 }
 
@@ -1312,7 +1399,7 @@ function DetailPage({ spot, ads, date, onBack, onBook, onJoinSplit, onSelectTime
   const localAds = nearbyAds(spot, ads);
   const gallery = spot.images?.length ? spot.images : [{ path: spot.imagePath }];
   const openCount = slots.filter((slot) => slot.status === 'available').length;
-  const mapUrl = `https://www.openstreetmap.org/?mlat=${spot.latitude}&mlon=${spot.longitude}#map=17/${spot.latitude}/${spot.longitude}`;
+  const mapUrl = googleMapsUrl(spot);
   useEffect(() => {
     let active = true;
     setSlots([]);
@@ -1338,7 +1425,7 @@ function DetailPage({ spot, ads, date, onBack, onBook, onJoinSplit, onSelectTime
     <nav className="detail-anchor-tabs"><a href="#detail-summary">Ringkasan</a><a href="#detail-reviews">Ulasan</a><a href="#detail-facilities">Fasilitas</a><a href="#detail-slots">Slot & Paket</a><a href="#detail-location">Lokasi</a><a href="#detail-policy">Kebijakan</a></nav>
     <div className="detail-layout">
       <div className="detail-main-column">
-        <section id="detail-summary" className="detail-info-card detail-rating-card"><div><span><Star size={18} fill="currentColor" /> {Number(spot.rating || 4.8).toFixed(1)} / 5</span><small>Sangat baik · {spot.reviewCount || spot.reviews?.length || 0} ulasan pengunjung</small></div><div><span><Wifi size={18} /> {Number(spot.wifi || 4.5).toFixed(1)} / 5</span><small>Skor Wi-Fi pengunjung</small></div><div><span><MapPin size={18} /> {spot.district}, {spot.city}</span><a href={mapUrl} target="_blank" rel="noreferrer">Buka peta <ExternalLink size={14} /></a></div></section>
+        <section id="detail-summary" className="detail-info-card detail-rating-card"><div><span><Star size={18} fill="currentColor" /> {Number(spot.rating || 4.8).toFixed(1)} / 5</span><small>Sangat baik · {spot.reviewCount || spot.reviews?.length || 0} ulasan pengunjung</small></div><div><span><Wifi size={18} /> {Number(spot.wifi || 4.5).toFixed(1)} / 5</span><small>Skor Wi-Fi pengunjung</small></div><div><span><MapPin size={18} /> {spot.district}, {spot.city}</span>{mapUrl && <a href={mapUrl} target="_blank" rel="noopener noreferrer">Buka di Google Maps <ExternalLink size={14} /></a>}</div></section>
         <section className="detail-info-card"><div className="section-heading detail-section-heading"><div><span className="section-kicker">KENALI TEMPATNYA</span><h2>Tentang tempat & fasilitas</h2></div><button className="text-link" onClick={() => setDescriptionExpanded(!descriptionExpanded)}>{descriptionExpanded ? 'Ringkas' : 'Selengkapnya'} <ChevronDown size={15} /></button></div><p className={descriptionExpanded ? 'detail-long-description expanded' : 'detail-long-description'}>{spot.description || 'Tempat nyaman untuk kegiatan dan berkumpul bersama komunitas.'}</p><div id="detail-facilities" className="detail-facilities">{facilities.map(([name]) => <span key={name}><i><Check size={13} /></i>{prettyFacilityName(name)}</span>)}</div></section>
         <section id="detail-reviews" className="detail-info-card"><div className="section-heading detail-section-heading"><div><span className="section-kicker">CERITA PENGUNJUNG</span><h2>Ulasan dari pengunjung</h2></div><button className="text-link" onClick={() => setShowAllReviews(!showAllReviews)}>{showAllReviews ? 'Tampilkan sedikit' : 'Lihat Semua'} <ArrowRight size={15} /></button></div>{spot.reviews?.length ? <div className="detail-review-grid">{spot.reviews.slice(0, showAllReviews ? undefined : 3).map((review, index) => <article key={`${review.name}-${index}`}><div><b>{review.name}</b><span><Star size={13} fill="currentColor" /> {review.rating}/5</span></div><small>Wi-Fi {review.wifi || '—'}/5</small><p>{review.comment || 'Pengalaman menyenangkan.'}</p></article>)}</div> : <p className="detail-long-description">Belum ada ulasan. Jadilah pengunjung pertama yang berbagi cerita.</p>}</section>
         <section id="detail-location" className="detail-info-card"><div className="section-heading detail-section-heading"><div><span className="section-kicker">TEMUKAN LOKASINYA</span><h2>{spot.district}, {spot.city}</h2></div><a className="outline-button" href={mapUrl} target="_blank" rel="noreferrer"><Map size={15} /> Peta</a></div><div className="detail-map"><MapContainer center={[Number(spot.latitude), Number(spot.longitude)]} zoom={15} className="picker-leaflet" scrollWheelZoom={false}><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><Marker position={[Number(spot.latitude), Number(spot.longitude)]} /></MapContainer></div></section>

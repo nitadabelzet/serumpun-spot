@@ -1,0 +1,21 @@
+Illustrative stock photos for the SerumpunSpot demo
+These are not documentary photographs of the named local venues.
+Source: Unsplash (free Unsplash License: https://unsplash.com/license)
+
+spot-01.jpg — https://unsplash.com/photos/VDRUd9qj9BU
+spot-03.jpg — https://unsplash.com/photos/qE1jxYXiwOA
+spot-05.jpg — https://unsplash.com/photos/N1H4lK8T7s8
+spot-06.jpg — https://unsplash.com/photos/IxtM5H-l1rI
+spot-07.jpg — https://unsplash.com/photos/otuM-nw-_NY
+spot-08.jpg — https://unsplash.com/photos/ogtJ-TEvfz8
+spot-10.jpg — https://unsplash.com/photos/4NFvh-BCoXA
+spot-11.jpg — https://unsplash.com/photos/VePgmkq3hHI
+spot-12.jpg — https://unsplash.com/photos/rjWfNR_AC5g
+spot-13.jpg — https://unsplash.com/photos/u5Ez1vdqnSc
+spot-18.jpg — https://unsplash.com/photos/RNsKphkdBTk
+spot-19.jpg — https://unsplash.com/photos/GWe0dlVD9e0
+spot-20.jpg — https://images.unsplash.com/photo-1790774886849-9efb08e9afe8
+spot-21.jpg — https://unsplash.com/photos/n0Qne2MZWZM
+spot-22.jpg — https://unsplash.com/photos/ptVBlniJi50
+spot-23.jpg — https://unsplash.com/photos/VobvKmG-StA
+spot-25.jpg — https://images.unsplash.com/photo-1493857671505-72967e2e2760
