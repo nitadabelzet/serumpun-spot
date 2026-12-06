@@ -61,11 +61,12 @@
 .split-progress b{color:#b57108}
 .split-progress>div{grid-column:span 2;height:6px;background:#f0f1f2;border-radius:99px;overflow:hidden}
 .split-progress i{height:100%;display:block;background:linear-gradient(90deg,#ffbd54,#ff7c37);border-radius:99px}
-.split-card-bottom{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:13px}
+.split-card-bottom{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px;margin-top:13px;padding-top:8px}
 .split-card-bottom>span{font-size:9px;color:#77848a}
 .split-card-bottom>span>b{display:block;color:#ff5e1f;font:800 16px 'Inter',sans-serif;margin:2px 0}
 .split-card-bottom small{font-size:8px}
-.split-card-bottom .primary-button{min-height:37px;padding:0 12px;font-size:9px;white-space:nowrap}
+.split-card-bottom .split-join-button{min-height:42px;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;border:0;border-radius:12px;background:#0088ff;color:#fff;padding:10px 20px;font-size:14px;font-weight:600;box-shadow:0 1px 2px #0088ff33;transition:all .18s ease;cursor:pointer}
+.split-card-bottom .split-join-button:hover:not(:disabled){background:#0070d6}
 .booking-ticket{display:grid;grid-template-columns:38px minmax(150px,1fr) auto auto;align-items:center}
 .booking-row-main small{font-size:9px;color:#0064d2;font-weight:700}
 .booking-extras,.review-form{grid-column:2/-1;display:grid;gap:5px;padding:9px 0;border-top:1px dashed #e6ecef;font-size:9px;color:#687780}
@@ -457,7 +458,7 @@
   .split-card-art{min-height:125px}
   .split-card-content{padding:12px}
   .split-card-title{align-items:flex-start;flex-direction:column}
-  .split-card-bottom{align-items:flex-start;flex-direction:column}
+  .split-card-bottom{align-items:flex-end;flex-direction:row}
   .booking-ticket{grid-template-columns:35px 1fr auto}
   .booking-ticket> b{grid-column:2}
   .booking-ticket .status-tag{grid-column:3;grid-row:1}
@@ -721,6 +722,10 @@ small,.section-kicker,.eyebrow,.promo-overline,.ad-type,.image-label,.available-
 .partner-hero-content{position:relative;z-index:1;color:#fff;filter:drop-shadow(0 1px 2px #02061766)}
 .partner-hero-content .section-kicker{color:#e2e8f0}
 .partner-hero-content p{color:#f1f5f9}
+.partner-page .partner-hero .partner-hero-cta,.partner-page .partner-dashboard-cta{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:10px 24px;border:0;border-radius:12px;background:#0088ff;color:#fff;font-size:14px;font-weight:600;line-height:1.25;white-space:nowrap;transition:all .18s ease;cursor:pointer}
+.partner-page .partner-hero .partner-hero-cta{margin-top:20px;box-shadow:0 4px 6px -1px #0003,0 2px 4px -2px #0003}
+.partner-page .partner-dashboard-cta{margin-top:8px;margin-bottom:25px;box-shadow:0 1px 2px #0000000d}
+.partner-page .partner-hero .partner-hero-cta:hover,.partner-page .partner-dashboard-cta:hover{background:#0070d6}
 
 .traveloka-primary-button{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:8px;min-height:46px;padding:12px 32px;border:0!important;border-radius:999px!important;background:#0194f3!important;color:#fff!important;font-size:14px!important;font-weight:700!important;line-height:1.25;white-space:nowrap;box-shadow:0 2px 6px #003d7726;transition:background-color .18s ease,box-shadow .18s ease;cursor:pointer}
 .traveloka-primary-button:hover:not(:disabled){background:#007ce8!important;box-shadow:0 3px 9px #007ce833}

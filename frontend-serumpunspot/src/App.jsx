@@ -1374,7 +1374,7 @@ function SplitBoard({ rows, user, onJoin, onLogin }) {
       <div className="split-card-content"><div className="split-card-title"><h2>{row.spot}</h2><span className="open-split-tag"><CircleDot size={12} /> Slot patungan terbuka</span></div>
         <p>{String(row.date).slice(0, 10)} · {String(row.startTime).slice(0, 5)}–{String(row.endTime).slice(0, 5)}</p>
         <div className="split-progress"><span>{row.participants} dari {row.maxParticipants} orang</span><b>{row.remaining} kuota tersisa</b><div><i style={{ width: `${Math.min(100, row.participants / row.maxParticipants * 100)}%` }} /></div></div>
-        <div className="split-card-bottom"><span>Estimasi per orang <b>{money(row.perPerson)}</b> <small>(termasuk layanan Rp1.000)</small></span><button className="primary-button" disabled={Boolean(user) && user.role !== 'mahasiswa'} onClick={() => user ? onJoin(row.id) : onLogin()}>{!user ? 'Masuk untuk gabung' : user.role === 'mahasiswa' ? 'Gabung patungan' : 'Khusus mahasiswa'} <ArrowRight size={15} /></button></div>
+        <div className="split-card-bottom flex flex-wrap items-end justify-between gap-4 pt-2"><span>Estimasi per orang <b>{money(row.perPerson)}</b> <small>(termasuk layanan Rp1.000)</small></span><button className="primary-button split-join-button" disabled={Boolean(user) && user.role !== 'mahasiswa'} onClick={() => user ? onJoin(row.id) : onLogin()}>{!user ? 'Masuk untuk gabung' : user.role === 'mahasiswa' ? 'Gabung patungan' : 'Khusus mahasiswa'}</button></div>
       </div>
     </article>)}
     {!rows.length && <EmptyState title="Belum ada patungan terbuka" detail="Cek kembali nanti atau mulai patungan saat memesan lapangan." />}
@@ -1427,6 +1427,7 @@ function CheckInPanel({ onCheckIn }) {
   const [result, setResult] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const videoRef = useRef(null);
+  const imageInputRef = useRef(null);
   const streamRef = useRef(null);
   const intervalRef = useRef(null);
   const scanBusyRef = useRef(false);
@@ -1458,12 +1459,13 @@ function CheckInPanel({ onCheckIn }) {
   async function startCamera() {
     setCameraError('');
     setResult(null);
-    if (!navigator.mediaDevices?.getUserMedia || typeof window.BarcodeDetector !== 'function') {
-      setCameraError('Pemindai QR kamera tidak didukung browser ini. Gunakan input kode E-Voucher di bawah.');
+    stopCamera();
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError('Akses kamera tidak tersedia di browser ini. Gunakan input kode E-Voucher di bawah.');
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
       streamRef.current = stream;
       if (!videoRef.current) {
         stopCamera();
@@ -1471,6 +1473,10 @@ function CheckInPanel({ onCheckIn }) {
       }
       videoRef.current.srcObject = stream;
       await videoRef.current.play();
+      if (typeof window.BarcodeDetector !== 'function') {
+        setCameraError('Kamera aktif. Pemindaian otomatis tidak tersedia; masukkan kode E-Voucher atau payload QR secara manual.');
+        return;
+      }
       const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
       intervalRef.current = window.setInterval(async () => {
         if (scanBusyRef.current || !videoRef.current || !streamRef.current) return;
@@ -1495,11 +1501,37 @@ function CheckInPanel({ onCheckIn }) {
       setCameraError(`Akses kamera gagal: ${error.message}`);
     }
   }
+  async function uploadQrImage(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setCameraError('');
+    setResult(null);
+    if (typeof window.BarcodeDetector !== 'function') {
+      setCameraError('Pembacaan QR dari gambar tidak didukung browser ini. Masukkan kode E-Voucher atau payload QR secara manual.');
+      return;
+    }
+    let image;
+    try {
+      image = await createImageBitmap(file);
+      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      const codes = await detector.detect(image);
+      if (!codes[0]?.rawValue) {
+        setCameraError('QR tidak ditemukan pada gambar yang dipilih.');
+        return;
+      }
+      await verify(codes[0].rawValue);
+    } catch (error) {
+      setCameraError(`Gambar QR tidak dapat dibaca: ${error.message}`);
+    } finally {
+      image?.close();
+    }
+  }
   return <div className="admin-panel checkin-panel">
     <div className="panel-title"><div><h3>Verifikasi & Scan QR Check-In Tamu</h3><p>Validasi QR terenkripsi atau masukkan kode E-Voucher sebelum tamu menggunakan spot.</p></div><span className="checkin-shield"><ShieldCheck size={18} /></span></div>
     <div className="checkin-layout">
-      <div className="checkin-camera"><video ref={videoRef} playsInline muted /><div><QrCode size={24} /><span>Kamera QR</span></div></div>
-      <div className="checkin-input"><button className="primary-button" onClick={startCamera}><QrCode size={16} /> Mulai Scan Kamera</button><label>Kode E-Voucher atau payload QR<input value={scanValue} onChange={(event) => setScanValue(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && verify()} placeholder="SRMP-000123" /></label><div className="checkin-actions"><button className="outline-button" disabled={submitting} onClick={() => verify()}><Check size={15} /> {submitting ? 'Memverifikasi...' : 'Verifikasi / Simulasi Scan'}</button><button className="text-link" onClick={stopCamera}>Matikan kamera</button></div>{cameraError && <p className="error-message">{cameraError}</p>}{result && <div className="checkin-result"><Check size={17} /><div><b>Check-in berhasil · {result.voucherCode}</b><span>{result.customerName} · {result.spot}</span><small>{result.date} · {result.startTime}–{result.endTime}</small></div></div>}</div>
+      <div className="checkin-camera"><video ref={videoRef} className="rounded-xl overflow-hidden w-full h-full object-cover" playsInline muted /><div><QrCode size={24} /><span>Kamera QR</span></div></div>
+      <div className="checkin-input"><div className="flex flex-wrap gap-2"><button className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#0088FF] hover:bg-[#0070D6] text-white font-semibold text-sm" onClick={startCamera}><QrCode size={16} /> Mulai Scan Kamera</button><button className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 font-semibold text-sm" onClick={() => imageInputRef.current?.click()}>Upload Gambar QR</button><input ref={imageInputRef} className="hidden" type="file" accept="image/*" onChange={uploadQrImage} /></div><label>Kode E-Voucher atau payload QR<input value={scanValue} onChange={(event) => setScanValue(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && verify()} placeholder="SRMP-000123" /></label><div className="checkin-actions"><button className="outline-button" disabled={submitting} onClick={() => verify()}><Check size={15} /> {submitting ? 'Memverifikasi...' : 'Verifikasi / Simulasi Scan'}</button><button className="text-link" onClick={stopCamera}>Matikan kamera</button></div>{cameraError && <p className="error-message">{cameraError}</p>}{result && <div className="checkin-result"><Check size={17} /><div><b>Check-in berhasil · {result.voucherCode}</b><span>{result.customerName} · {result.spot}</span><small>{result.date} · {result.startTime}–{result.endTime}</small></div></div>}</div>
     </div>
   </div>;
 }
@@ -1564,7 +1596,7 @@ function CategoryManagement({ categories, onSave }) {
 }
 
 function PartnerPage({ onLogin, navigate }) {
-  return <main className="content-wrap partner-page"><div className="partner-hero bg-[url('/photos/background-kepulauan.jpg')] bg-cover bg-center bg-no-repeat relative overflow-hidden"><div className="partner-hero-overlay absolute inset-0 bg-gradient-to-r from-slate-950/75 via-slate-900/55 to-slate-900/35 pointer-events-none" aria-hidden="true" /><div className="partner-hero-content relative z-10 text-white drop-shadow-sm"><span className="section-kicker">TUMBUH BARENG SERUMPUNSPOT</span><h1>Tempatmu layak<br />ditemukan lebih banyak orang.</h1><p>Kelola jadwal, jangkau komunitas kampus, dan buat ruang lokalmu makin ramai.</p><button className="primary-button" onClick={() => onLogin()}>Masuk sebagai mitra <ArrowRight size={16} /></button></div></div><div className="partner-benefits"><article><span className="feature-icon-badge sky"><CalendarDays size={18} /></span><h3>Jadwal lebih rapi</h3><p>Kelola booking dan walk-in dalam satu tampilan.</p></article><article><span className="feature-icon-badge pink"><MapPin size={18} /></span><h3>Ditemukan di peta</h3><p>Jangkau mahasiswa dan komunitas di sekitarmu.</p></article><article><span className="feature-icon-badge aqua"><BarChart3 size={18} /></span><h3>Bisnis bertumbuh</h3><p>Promosikan tempat dan layanan lokal dengan mudah.</p></article></div><button className="text-link partner-dash-link" onClick={() => navigate('admin')}>Lihat dashboard mitra <ArrowRight size={15} /></button></main>;
+  return <main className="content-wrap partner-page"><div className="partner-hero bg-[url('/photos/background-kepulauan.jpg')] bg-cover bg-center bg-no-repeat relative overflow-hidden"><div className="partner-hero-overlay absolute inset-0 bg-gradient-to-r from-slate-950/75 via-slate-900/55 to-slate-900/35 pointer-events-none" aria-hidden="true" /><div className="partner-hero-content relative z-10 text-white drop-shadow-sm"><span className="section-kicker">TUMBUH BARENG SERUMPUNSPOT</span><h1>Tempatmu layak<br />ditemukan lebih banyak orang.</h1><p>Kelola jadwal, jangkau komunitas kampus, dan buat ruang lokalmu makin ramai.</p><button className="partner-hero-cta" onClick={() => onLogin()}>Masuk sebagai mitra</button></div></div><div className="partner-benefits"><article><span className="feature-icon-badge sky"><CalendarDays size={18} /></span><h3>Jadwal lebih rapi</h3><p>Kelola booking dan walk-in dalam satu tampilan.</p></article><article><span className="feature-icon-badge pink"><MapPin size={18} /></span><h3>Ditemukan di peta</h3><p>Jangkau mahasiswa dan komunitas di sekitarmu.</p></article><article><span className="feature-icon-badge aqua"><BarChart3 size={18} /></span><h3>Bisnis bertumbuh</h3><p>Promosikan tempat dan layanan lokal dengan mudah.</p></article></div><button className="partner-dash-link partner-dashboard-cta" onClick={() => navigate('admin')}>Lihat dashboard mitra</button></main>;
 }
 
 function LoginModal({ onClose, onDemoLogin, onLogin, onRegister, clusters }) {
@@ -1601,7 +1633,7 @@ function LoginModal({ onClose, onDemoLogin, onLogin, onRegister, clusters }) {
       <label>Email<input name="email" type="email" autoComplete="email" required placeholder="nama@email.com" /></label>
       <label>Kata sandi<input name="password" type="password" autoComplete="current-password" required placeholder="Masukkan kata sandi" /></label>
       {formError && <p className="error-message">{formError}</p>}
-      <button className="auth-submit w-full py-3 px-6 min-h-[46px] rounded-xl bg-[#0088FF] hover:bg-[#0070D6] text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-md shadow-[#0088FF]/20 transition-all cursor-pointer mt-2" type="submit" disabled={submitting}><span>{submitting ? 'Memeriksa...' : 'Masuk'}</span><ArrowRight className="w-4 h-4 shrink-0" /></button>
+      <button className="auth-submit w-full py-3 px-6 min-h-[46px] rounded-xl bg-[#0088FF] hover:bg-[#0070D6] text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-md shadow-[#0088FF]/20 transition-all cursor-pointer mt-2" type="submit" disabled={submitting}><span>{submitting ? 'Memeriksa...' : 'Masuk'}</span></button>
     </form>}
     {tab === 'register' && <form className="auth-form" onSubmit={(event) => {
       const data = new FormData(event.currentTarget);
@@ -1618,7 +1650,7 @@ function LoginModal({ onClose, onDemoLogin, onLogin, onRegister, clusters }) {
       <div className="auth-form-row"><label>Jenis akun<select name="role"><option value="umum">Masyarakat umum</option><option value="mahasiswa">Mahasiswa</option></select></label>
         <label>Kampus (opsional)<select name="cluster_id"><option value="">Pilih kampus</option>{clusters.map((cluster) => <option value={cluster.id} key={cluster.id}>{cluster.singkatan}</option>)}</select></label></div>
       {formError && <p className="error-message">{formError}</p>}
-      <button className="auth-submit w-full py-3 px-6 min-h-[46px] rounded-xl bg-[#0088FF] hover:bg-[#0070D6] text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-md shadow-[#0088FF]/20 transition-all cursor-pointer mt-2" type="submit" disabled={submitting}><span>{submitting ? 'Mendaftarkan...' : 'Daftar & masuk'}</span><ArrowRight className="w-4 h-4 shrink-0" /></button>
+      <button className="auth-submit w-full py-3 px-6 min-h-[46px] rounded-xl bg-[#0088FF] hover:bg-[#0070D6] text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-md shadow-[#0088FF]/20 transition-all cursor-pointer mt-2" type="submit" disabled={submitting}><span>{submitting ? 'Mendaftarkan...' : 'Daftar & masuk'}</span></button>
     </form>}
     {tab === 'demo' && <><p className="auth-description">Pilih peran demo untuk langsung mencoba fitur sesuai akses akun.</p><div className="demo-role-list">{roles.map((role) => {
       const RoleIcon = role.Icon;
