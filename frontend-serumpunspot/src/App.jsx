@@ -659,7 +659,8 @@ function HomePage(props) {
   const campusCarouselRef = useRef(null);
   const campusIcons = [GraduationCap, Building2, BookOpen, Building, Home, Map];
   return <>
-    <section className="hero">
+    <section className="hero bg-[url('/photos/background-kepulauan.jpg')] bg-cover bg-center bg-no-repeat relative">
+      <div className="hero-overlay absolute inset-0 bg-gradient-to-b from-blue-900/60 to-black/50 pointer-events-none" aria-hidden="true" />
       <div className="hero-decor decor-one" /><div className="hero-decor decor-two" />
       <div className="hero-inner">
         <div className="hero-copy">
