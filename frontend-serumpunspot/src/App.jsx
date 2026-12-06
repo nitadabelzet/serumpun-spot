@@ -3,7 +3,7 @@ import { MapContainer, Marker, Polygon, Popup, TileLayer, useMapEvents } from 'r
 import L from 'leaflet';
 import { QRCodeSVG } from 'qrcode.react';
 import {
-  ArrowDownUp, ArrowRight, BadgeCheck, BadgePercent, BarChart3, Bell, BookOpen, Briefcase,
+  ArrowDownUp, ArrowRight, BadgeCheck, BarChart3, Bell, BookOpen, Briefcase,
   Building, Building2, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDot,
   CircleHelp, Clock3, Compass, Copy, Dumbbell, Filter, Gem, GitCompare,
   ExternalLink, GraduationCap, Handshake, Home, LayoutDashboard, LocateFixed, LockKeyhole, Map,
@@ -24,9 +24,9 @@ const categories = [
   { id: 7, title: 'Hidden gem', Icon: Gem, full: 'Hidden Gem' }
 ];
 const promoCards = [
-  { Icon: BadgePercent, title: 'Diskon 25% khusus KTM', subtitle: 'Waktunya produktif bareng teman', code: 'KTMHEMAT', tone: 'sky' },
-  { Icon: Users, title: 'Patungan, makin hemat', subtitle: 'Bagi biaya lapangan tanpa ribet', code: 'MAINBARENG', tone: 'violet' },
-  { Icon: CalendarCheck, title: 'Event makin berkesan', subtitle: 'Paket katering & sound system', code: 'EVENTBABEL', tone: 'orange' }
+  { title: 'Diskon 25% khusus KTM', subtitle: 'Waktunya produktif bareng teman', code: 'KTMHEMAT', badge: 'KHUSUS MAHASISWA', highlight: 'DISKON 25%', image: '/photos/spot-14.jpg', tone: 'sky', discountLabel: 'Diskon 25% khusus KTM', targetCategory: ['coworking', 'hidden-gem'], categoryIds: [4, 7], banner: 'Promo aktif: KTMHEMAT — Diskon 25% khusus KTM siap digunakan agar lebih hemat!' },
+  { title: 'Patungan, makin hemat', subtitle: 'Bagi biaya lapangan tanpa ribet', code: 'MAINBARENG', badge: 'PATUNGAN SEWA', highlight: 'HEMAT BARENG TIM', image: '/photos/spot-01.jpg', tone: 'indigo', discountLabel: 'Patungan sewa mahasiswa', targetCategory: ['futsal', 'badminton', 'volleyball'], categoryIds: [1, 3, 2], banner: 'Promo aktif: MAINBARENG — Bagi biaya lapangan bareng tim jadi lebih hemat!' },
+  { title: 'Event makin berkesan', subtitle: 'Paket katering & sound system', code: 'EVENTBABEL', badge: 'PAKET ACARA', highlight: 'GEO-CATERING & AUDIO', image: '/photos/spot-20.jpg', tone: 'amber', discountLabel: 'Paket ruang + Geo-Catering & Sound System', targetCategory: ['meeting-room', 'event-hall'], categoryIds: [5, 6], banner: 'Promo aktif: EVENTBABEL — Paket ruang rapat/acara + Geo-Catering & Sound System lebih hemat!' }
 ];
 function localDateString(date = new Date()) {
   const offset = date.getTimezoneOffset() * 60000;
@@ -100,6 +100,52 @@ function PageBreadcrumb({ page, spot, navigate }) {
   </nav>;
 }
 
+function PromoCampaignCards({ copyPromo, applyPromo }) {
+  return <div className="promo-campaign-grid grid grid-cols-1 md:grid-cols-3 gap-5">
+    {promoCards.map((promo) => <PromoCampaignCard key={promo.code} promo={promo} copyPromo={copyPromo} applyPromo={applyPromo} />)}
+  </div>;
+}
+
+function PromoCampaignCard({ promo, copyPromo, applyPromo }) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    await copyPromo(promo.code);
+    setCopied(true);
+  }
+
+  return <article className={`promo-voucher-card promo-voucher-${promo.tone} hover:-translate-y-1 hover:shadow-lg transition-all`}>
+    <div className="promo-voucher-cover">
+      <img src={promo.image} alt="" aria-hidden="true" />
+      <div className="promo-voucher-overlay" />
+      <span className="promo-voucher-badge">{promo.badge}</span>
+      <strong>{promo.highlight}</strong>
+    </div>
+    <div className="promo-voucher-body">
+      <h3>{promo.title}</h3>
+      <p>{promo.subtitle}</p>
+      <div className="promo-voucher-actions">
+        <div className="promo-code-row">
+          <span>{promo.code}</span>
+          <button type="button" onClick={handleCopy}><Copy size={14} /> {copied ? 'Tersalin' : 'Salin Kode'}</button>
+        </div>
+        <button type="button" className="promo-use-button" onClick={() => applyPromo(promo)}>Pakai Promo <ArrowRight size={15} /></button>
+      </div>
+    </div>
+  </article>;
+}
+
+function ActiveOfferBanner({ promo, addon, voucher, showPriceNote = false }) {
+  const message = promo?.banner || addon?.banner || (voucher
+    ? `Voucher aktif: ${voucher.merchant} — ${voucher.discountLabel} terpasang, siap digunakan!`
+    : '');
+  if (!message) return null;
+  const type = addon ? 'addon' : voucher ? 'merchant' : 'campaign';
+  return <div className={`active-offer-banner ${type}`} role="status" aria-live="polite">
+    <Sparkles size={18} /><span>{message}{showPriceNote && !addon && <small className="active-offer-price-note">Status promo tersimpan; total tagihan tetap mengikuti perhitungan booking saat ini.</small>}</span>
+  </div>;
+}
+
 function App() {
   const [page, setPage] = useState('home');
   const [spots, setSpots] = useState([]);
@@ -144,6 +190,9 @@ function App() {
   const [qrBooking, setQrBooking] = useState(null);
   const [mapPoint, setMapPoint] = useState(null);
   const [notice, setNotice] = useState('');
+  const [activeAppliedPromo, setActiveAppliedPromo] = useState(null);
+  const [activeGeoAddon, setActiveGeoAddon] = useState(null);
+  const [activeMerchantVoucher, setActiveMerchantVoucher] = useState(null);
 
   async function loadCore() {
     try {
@@ -169,9 +218,11 @@ function App() {
 
   const filteredSpots = useMemo(() => spots.filter((spot) => {
     const categoryMatches = !selectedCategory || Number(spot.categoryId) === Number(selectedCategory);
+    const targetCategoryIds = activeGeoAddon?.categoryIds || activeAppliedPromo?.categoryIds || [];
+    const promoCategoryMatches = Boolean(searchText) || Boolean(selectedCategory) || !targetCategoryIds.length || targetCategoryIds.includes(Number(spot.categoryId));
     const words = `${spot.name} ${spot.category} ${spot.address} ${spot.city}`.toLowerCase();
-    return categoryMatches && words.includes(searchText.toLowerCase());
-  }), [spots, selectedCategory, searchText]);
+    return categoryMatches && promoCategoryMatches && words.includes(searchText.toLowerCase());
+  }), [spots, selectedCategory, searchText, activeGeoAddon, activeAppliedPromo]);
 
   function navigate(nextPage) {
     setPage(nextPage);
@@ -233,7 +284,9 @@ function App() {
     localStorage.setItem('serumpunspot-user', JSON.stringify(logged));
     setLoginOpen(false);
     setNotice(`Berhasil masuk sebagai ${logged.name}.`);
-    setBookingType('reguler');
+    setBookingType(activeAppliedPromo?.code === 'MAINBARENG'
+      && [1, 2, 3].includes(Number(pendingSpot?.categoryId))
+      && logged.role === 'mahasiswa' ? 'patungan_mahasiswa' : 'reguler');
     if (pendingSpot) {
       setBookingSpot(pendingSpot);
       setPendingSpot(null);
@@ -272,22 +325,27 @@ function App() {
     setPage('search');
     const activeCategory = overrides.category === undefined ? selectedCategory : overrides.category;
     const activeCampus = overrides.clusterId === undefined ? campus : String(overrides.clusterId);
+    const activeSearchText = overrides.q === undefined ? searchText : overrides.q;
     const params = new URLSearchParams();
     if (activeCategory) params.set('category', String(activeCategory));
-    if (searchText) params.set('q', searchText);
+    if (activeSearchText) params.set('q', activeSearchText);
     if (activeCampus !== 'all') params.set('clusterId', activeCampus);
     params.set('date', bookingDate);
     const cluster = clusters.find((item) => Number(item.id) === Number(activeCampus)) || clusters[0];
-    if ((radius > 0 || sortOrder === 'distance') && cluster) {
+    const activeRadius = overrides.radius === undefined ? radius : overrides.radius;
+    const activeSortOrder = overrides.sortOrder === undefined ? sortOrder : overrides.sortOrder;
+    if ((activeRadius > 0 || activeSortOrder === 'distance') && cluster) {
       params.set('lat', String(cluster.latitude));
       params.set('lng', String(cluster.longitude));
-      if (radius > 0) params.set('radius', String(radius));
+      if (activeRadius > 0) params.set('radius', String(activeRadius));
     }
-    if (priceRange) params.set('priceRange', priceRange);
-    if (capacityFilter) params.set('capacity', capacityFilter);
+    const activePriceRange = overrides.priceRange === undefined ? priceRange : overrides.priceRange;
+    const activeCapacity = overrides.capacity === undefined ? capacityFilter : overrides.capacity;
+    if (activePriceRange) params.set('priceRange', activePriceRange);
+    if (activeCapacity) params.set('capacity', activeCapacity);
     const activeFacilities = overrides.facilities === undefined ? facilityFilters : overrides.facilities;
     if (activeFacilities.length) params.set('facilities', activeFacilities.join(','));
-    if (sortOrder !== 'recommended') params.set('sort', sortOrder);
+    if (activeSortOrder !== 'recommended') params.set('sort', activeSortOrder);
     try {
       const result = await request(`/spots?${params.toString()}`);
       setSpots(result);
@@ -363,8 +421,14 @@ function App() {
   }
 
   function reserve(spot) {
-    setBookingAddonIds([]);
-    setBookingType('reguler');
+    const nearbyAddonIds = activeGeoAddon && nearbyAds(spot, ads).some((ad) => Number(ad.id) === Number(activeGeoAddon.id))
+      ? [Number(activeGeoAddon.id)]
+      : [];
+    setBookingAddonIds(nearbyAddonIds);
+    const canSplit = activeAppliedPromo?.code === 'MAINBARENG'
+      && [1, 2, 3].includes(Number(spot.categoryId))
+      && user?.role === 'mahasiswa';
+    setBookingType(canSplit ? 'patungan_mahasiswa' : 'reguler');
     if (!user) {
       setPendingSpot(spot);
       setLoginOpen(true);
@@ -373,6 +437,60 @@ function App() {
     setBookingSpot(spot);
     setBookingMessage('');
     setPage('selection');
+  }
+
+  function resetExplorationFilters(query = '') {
+    setSelectedCategory(0);
+    setSearchText(query);
+    setCampus('all');
+    setRadius(0);
+    setPriceRange('');
+    setCapacityFilter('');
+    setFacilityFilters([]);
+    setSortOrder('recommended');
+    return findSpots({
+      category: 0, q: query, clusterId: 'all', radius: 0, priceRange: '',
+      capacity: '', facilities: [], sortOrder: 'recommended'
+    });
+  }
+
+  function applyCampaignPromo(promo) {
+    setActiveAppliedPromo(promo);
+    setActiveGeoAddon(null);
+    setActiveMerchantVoucher(null);
+    setNotice(`${promo.code} aktif. Pilihan spot terkait sudah disiapkan.`);
+    resetExplorationFilters();
+  }
+
+  function applyMerchantVoucher(voucher) {
+    const merchant = String(voucher.merchant || '');
+    const normalizedMerchant = merchant.toLowerCase();
+    const isKopiPaman = normalizedMerchant.includes('kopi paman balunijuk');
+    const isBalunijukSportsGround = normalizedMerchant.includes('lapangan olahraga desa balunijuk');
+    const targetName = isKopiPaman ? 'Kopi Paman Balunijuk' :
+      isBalunijukSportsGround ? 'Lapangan Olahraga Desa Balunijuk' : merchant;
+    const discountLabel = isKopiPaman ? 'Diskon 25%' :
+      isBalunijukSportsGround ? 'Potongan Rp20.000' : voucher.title || 'Voucher merchant lokal';
+    setActiveAppliedPromo(null);
+    setActiveGeoAddon(null);
+    setActiveMerchantVoucher({ merchant: targetName, discountLabel, title: voucher.title });
+    setNotice(`${targetName}: ${discountLabel} terpasang.`);
+    resetExplorationFilters(targetName);
+  }
+
+  function applyGeoAddon(ad) {
+    const packageName = ad.item || ad.business || 'Layanan lokal';
+    setActiveAppliedPromo(null);
+    setActiveMerchantVoucher(null);
+    setActiveGeoAddon({
+      ...ad,
+      packageName,
+      categoryIds: [5, 6],
+      targetCategory: ['meeting-room', 'event-hall'],
+      banner: `Layanan Geo-Addons aktif: ${packageName} — Pilih ruangan rapat atau gedung acara di bawah ini untuk bundel pemesanan lebih hemat!`
+    });
+    setNotice(`${packageName} aktif. Pilih ruangan rapat atau gedung acara.`);
+    resetExplorationFilters();
   }
 
   async function openDetails(spot) {
@@ -580,10 +698,12 @@ function App() {
         searchText={searchText} setSearchText={setSearchText} campus={campus} setCampus={setCampus}
         clusters={clusters}
         bookingDate={bookingDate} setBookingDate={setBookingDate} bookingTime={bookingTime} setBookingTime={setBookingTime}
-        duration={duration} setDuration={setDuration} spots={spots} vouchers={vouchers}
-        categoriesData={categoriesData} findSpots={findSpots} navigate={navigate} copyPromo={copyPromo}
+        duration={duration} setDuration={setDuration} spots={spots} vouchers={vouchers} ads={ads}
+        categoriesData={categoriesData} findSpots={findSpots} navigate={navigate} copyPromo={copyPromo} applyPromo={applyCampaignPromo}
+        applyVoucher={applyMerchantVoucher} applyGeoAddon={applyGeoAddon}
         reserve={reserve} openDetails={openDetails} selectTime={setBookingTime} date={bookingDate} activeSpot={activeSpot} setActiveSpot={setActiveSpot}
         compareIds={compareIds} toggleCompare={toggleCompare} joinSplit={joinSplit}
+        activeAppliedPromo={activeAppliedPromo} activeGeoAddon={activeGeoAddon} activeMerchantVoucher={activeMerchantVoucher}
       />}
       {page === 'search' && <SearchPage
         spots={filteredSpots} categoriesData={categoriesData} selectedCategory={selectedCategory}
@@ -594,8 +714,9 @@ function App() {
         regions={regions} reserve={reserve} openDetails={openDetails} selectTime={setBookingTime}
         date={bookingDate} setDate={setBookingDate} activeSpot={activeSpot}
         setActiveSpot={setActiveSpot} reload={findSpots} compareIds={compareIds} toggleCompare={toggleCompare} joinSplit={joinSplit}
+        activeAppliedPromo={activeAppliedPromo} activeGeoAddon={activeGeoAddon} activeMerchantVoucher={activeMerchantVoucher}
       />}
-      {page === 'promos' && <PromosPage vouchers={vouchers} ads={ads} copyPromo={copyPromo} />}
+      {page === 'promos' && <PromosPage vouchers={vouchers} ads={ads} copyPromo={copyPromo} applyPromo={applyCampaignPromo} applyVoucher={applyMerchantVoucher} applyGeoAddon={applyGeoAddon} />}
       {page === 'splits' && <SplitBoard rows={splitRows} user={user} onJoin={joinSplit} onLogin={() => setLoginOpen(true)} />}
       {page === 'detail' && detailSpot && <DetailPage
         spot={detailSpot} ads={ads} date={bookingDate} onBack={() => setPage(detailReturnPage)}
@@ -611,6 +732,7 @@ function App() {
       {page === 'checkout' && bookingSpot && <BookingConfirmationPage
         spot={bookingSpot} date={bookingDate} time={bookingTime} duration={duration} type={bookingType}
         addonIds={bookingAddonIds} ads={ads} message={bookingMessage}
+        activeAppliedPromo={activeAppliedPromo} activeGeoAddon={activeGeoAddon} activeMerchantVoucher={activeMerchantVoucher}
         onBack={() => setPage('selection')} onSubmit={confirmBooking}
       />}
       {page === 'bookings' && <BookingsPage
@@ -655,15 +777,27 @@ function App() {
 }
 
 function HomePage(props) {
-  const { selectedHomeCategory, setSelectedHomeCategory, searchText, setSearchText, campus, setCampus, clusters, bookingDate, setBookingDate, bookingTime, setBookingTime, duration, setDuration, spots, vouchers, categoriesData, findSpots, navigate, copyPromo, reserve, openDetails, selectTime, compareIds, toggleCompare, joinSplit } = props;
+  const { selectedHomeCategory, setSelectedHomeCategory, searchText, setSearchText, campus, setCampus, clusters, bookingDate, setBookingDate, bookingTime, setBookingTime, duration, setDuration, spots, vouchers, ads, categoriesData, findSpots, navigate, copyPromo, applyPromo, applyVoucher, applyGeoAddon, reserve, openDetails, selectTime, compareIds, toggleCompare, joinSplit, activeAppliedPromo, activeGeoAddon, activeMerchantVoucher } = props;
   const campusCarouselRef = useRef(null);
   const homeSpotsRef = useRef(null);
+  const datePopoverRef = useRef(null);
+  const timePopoverRef = useRef(null);
+  const [openSearchPopover, setOpenSearchPopover] = useState(null);
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const [year, month] = (bookingDate || localDateString()).split('-').map(Number);
+    return new Date(year, month - 1, 1);
+  });
   const campusIcons = [GraduationCap, Building2, BookOpen, Building, Home, Map];
   const selectedHomeCategoryData = categoriesData.find((item) => Number(item.id) === Number(selectedHomeCategory));
   const selectedHomeCategoryKnown = categories.find((item) => item.id === Number(selectedHomeCategory));
+  const activeHomeCategoryIds = activeGeoAddon?.categoryIds || activeAppliedPromo?.categoryIds || [];
   const homeSpots = selectedHomeCategory
     ? spots.filter((spot) => Number(spot.categoryId) === Number(selectedHomeCategory))
-    : spots;
+    : activeHomeCategoryIds.length
+      ? spots.filter((spot) => activeHomeCategoryIds.includes(Number(spot.categoryId)))
+      : activeMerchantVoucher
+        ? spots.filter((spot) => spot.name.toLowerCase().includes(activeMerchantVoucher.merchant.toLowerCase()))
+        : spots;
   const homeHeading = selectedHomeCategory
     ? selectedHomeCategoryKnown?.full || selectedHomeCategoryData?.name || 'Pilihan spot'
     : 'Ruang yang lagi populer';
@@ -674,8 +808,40 @@ function HomePage(props) {
     setSelectedHomeCategory(categoryId);
     window.requestAnimationFrame(() => homeSpotsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
+  useEffect(() => {
+    if (!openSearchPopover) return undefined;
+    function closeOnOutsideClick(event) {
+      if (!datePopoverRef.current?.contains(event.target) && !timePopoverRef.current?.contains(event.target)) {
+        setOpenSearchPopover(null);
+      }
+    }
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') setOpenSearchPopover(null);
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [openSearchPopover]);
+  const today = localDateString();
+  const bookingDateLabel = bookingDate
+    ? new Intl.DateTimeFormat('id-ID', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${bookingDate}T00:00:00`)).replace(/\./g, '')
+    : 'Pilih tanggal';
+  const calendarMonthLabel = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(calendarMonth);
+  const calendarStartOffset = (new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1).getDay() + 6) % 7;
+  const calendarDayCount = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate();
+  const calendarCells = [
+    ...Array.from({ length: calendarStartOffset }, (_, index) => ({ key: `blank-${index}`, day: null })),
+    ...Array.from({ length: calendarDayCount }, (_, index) => ({ key: `day-${index + 1}`, day: index + 1 }))
+  ];
+  const startTimes = Array.from({ length: 33 }, (_, index) => {
+    const totalMinutes = 6 * 60 + index * 30;
+    return `${String(Math.floor(totalMinutes / 60)).padStart(2, '0')}:${String(totalMinutes % 60).padStart(2, '0')}`;
+  });
   return <>
-    <section className="hero bg-[url('/photos/background-kepulauan.jpg')] bg-cover bg-center bg-no-repeat relative">
+    <section className={`hero bg-[url('/photos/background-kepulauan.jpg')] bg-cover bg-center bg-no-repeat relative${openSearchPopover ? ' search-popover-open' : ''}`}>
       <div className="hero-overlay absolute inset-0 bg-gradient-to-b from-blue-900/60 to-black/50 pointer-events-none" aria-hidden="true" />
       <div className="hero-decor decor-one" /><div className="hero-decor decor-two" />
       <div className="hero-inner">
@@ -692,15 +858,61 @@ function HomePage(props) {
               const known = categories.find((category) => category.id === Number(item.id));
               const Icon = known?.Icon || MapPin;
               return <button key={item.id} className={Number(selectedHomeCategory) === Number(item.id) ? 'search-tab selected' : 'search-tab'} onClick={() => selectHomeCategory(Number(item.id))} role="tab" aria-selected={Number(selectedHomeCategory) === Number(item.id)}>
-                <span className="feature-icon-badge sky"><Icon size={18} /></span>{known?.title || item.name.replace('Lapangan ', '')}
+                <span className="feature-icon-badge sky"><Icon size={18} /></span>{Number(item.id) === 7 ? 'Hidden gem' : known?.title || item.name.replace('Lapangan ', '')}
               </button>;
             })}
           </div>
           <div className="search-fields">
-            <label className="field-box location-field"><span className="field-icon"><MapPin size={19} /></span><span className="field-content"><small>DESTINASI</small><select value={campus} onChange={(event) => setCampus(event.target.value)}><option value="all">Semua wilayah Bangka Belitung</option>{clusters.map((cluster) => <option key={cluster.id} value={cluster.id}>{cluster.singkatan} · {cluster.name}</option>)}</select></span><ChevronDown className="field-chevron" size={16} /></label>
-            <label className="field-box"><span className="field-icon"><CalendarDays size={19} /></span><span className="field-content"><small>TANGGAL</small><input type="date" value={bookingDate} onChange={(event) => setBookingDate(event.target.value)} /></span></label>
-            <label className="field-box time-field"><span className="field-icon"><Clock3 size={19} /></span><span className="field-content"><small>JAM & DURASI</small><span className="time-controls"><input type="time" value={bookingTime} onChange={(event) => setBookingTime(event.target.value)} /><select value={duration} onChange={(event) => setDuration(Number(event.target.value))}><option value="1">1 jam</option><option value="2">2 jam</option><option value="3">3 jam</option><option value="4">4 jam</option></select><ChevronDown className="field-chevron" size={15} /></span></span></label>
-            <button className="search-cta" onClick={findSpots}><Search size={20} /> Cari spot</button>
+            <label className="field-box location-field cursor-pointer"><span className="field-icon"><MapPin size={19} /></span><span className="field-content"><small className="search-field-label text-[11px] font-semibold uppercase tracking-wider text-slate-500">KLASTER KAMPUS</small><select className="appearance-none bg-transparent focus:outline-none" value={campus} onChange={(event) => setCampus(event.target.value)}><option value="all">Semua Klaster Kampus &amp; Wilayah</option>{clusters.map((cluster) => <option key={cluster.id} value={cluster.id}>{cluster.singkatan} · {cluster.name}</option>)}</select></span><ChevronDown className="field-chevron pointer-events-none" size={16} /></label>
+            <div className="field-box date-field-wrap" ref={datePopoverRef} onClick={() => setOpenSearchPopover(openSearchPopover === 'date' ? null : 'date')}>
+              <span className="field-icon"><CalendarDays size={19} /></span>
+              <button type="button" className="date-field-trigger field-content" aria-haspopup="dialog" aria-expanded={openSearchPopover === 'date'}>
+                <small className="search-field-label text-[11px] font-semibold uppercase tracking-wider text-slate-500">TANGGAL</small>
+                <span className="date-field-value">{bookingDateLabel}</span>
+              </button>
+              <ChevronDown className={`field-chevron date-field-chevron transition-transform duration-200 ${openSearchPopover === 'date' ? 'rotate-180' : ''}`} size={16} />
+              {openSearchPopover === 'date' && <div className="calendar-popover" role="dialog" aria-label="Pilih tanggal" onClick={(event) => event.stopPropagation()}>
+                <div className="calendar-header">
+                  <button type="button" aria-label="Bulan sebelumnya" onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1))}><ChevronLeft size={18} /></button>
+                  <strong>{calendarMonthLabel}</strong>
+                  <button type="button" aria-label="Bulan berikutnya" onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1))}><ChevronRight size={18} /></button>
+                </div>
+                <div className="calendar-grid calendar-weekdays" aria-hidden="true">
+                  {['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((day) => <span key={day}>{day}</span>)}
+                </div>
+                <div className="calendar-grid calendar-days">
+                  {calendarCells.map(({ key, day }) => {
+                    if (!day) return <span className="calendar-empty" key={key} aria-hidden="true" />;
+                    const dateValue = localDateString(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), day));
+                    const selected = dateValue === bookingDate;
+                    return <button type="button" key={key} className={selected ? 'calendar-day selected' : 'calendar-day'} disabled={dateValue < today} aria-pressed={selected} onClick={() => { setBookingDate(dateValue); setOpenSearchPopover(null); }}>{day}</button>;
+                  })}
+                </div>
+              </div>}
+            </div>
+            <div className="field-box time-field time-field-wrap" ref={timePopoverRef} onClick={() => setOpenSearchPopover(openSearchPopover === 'time' ? null : 'time')}>
+              <span className="field-icon"><Clock3 size={19} /></span>
+              <button type="button" className="time-field-trigger time-field-content" aria-haspopup="dialog" aria-expanded={openSearchPopover === 'time'}>
+                <small className="search-field-label text-[11px] font-semibold uppercase tracking-wider text-slate-500">JAM &amp; DURASI</small>
+                <span className="time-field-value">{bookingTime.replace(':', '.')} · {duration} jam</span>
+              </button>
+              <ChevronDown className={`field-chevron time-field-chevron transition-transform duration-200 ${openSearchPopover === 'time' ? 'rotate-180' : ''}`} size={15} />
+              {openSearchPopover === 'time' && <div className="time-popover max-h-64 overflow-y-auto shadow-xl rounded-xl border border-slate-200 bg-white" role="dialog" aria-label="Pilih jam mulai dan durasi" onClick={(event) => event.stopPropagation()}>
+                <section className="time-option-section">
+                  <h3>Jam mulai</h3>
+                  <div className="time-option-list" role="listbox" aria-label="Jam mulai">
+                    {startTimes.map((time) => <button type="button" role="option" aria-selected={bookingTime === time} key={time} className={bookingTime === time ? 'time-option selected' : 'time-option'} onClick={() => setBookingTime(time)}>{time.replace(':', '.')}</button>)}
+                  </div>
+                </section>
+                <section className="time-option-section">
+                  <h3>Durasi sewa</h3>
+                  <div className="time-option-list" role="listbox" aria-label="Durasi sewa">
+                    {Array.from({ length: 8 }, (_, index) => index + 1).map((hours) => <button type="button" role="option" aria-selected={duration === hours} key={hours} className={duration === hours ? 'time-option selected' : 'time-option'} onClick={() => setDuration(hours)}>{hours} jam</button>)}
+                  </div>
+                </section>
+              </div>}
+            </div>
+            <button className="search-cta bg-[#FF5B00] text-white font-semibold rounded-xl px-6 min-h-[64px] inline-flex items-center justify-center gap-2 shrink-0 whitespace-nowrap" onClick={findSpots}><Search size={20} /> Cari spot</button>
           </div>
         </div>
         <div className="hero-trust">
@@ -730,19 +942,19 @@ function HomePage(props) {
 
       <section className="section-block promo-section">
         <div className="section-heading"><div><span className="section-kicker">LEBIH UNTUNG BARENG</span><h2>Promo pilihan buat kamu</h2></div><button className="text-link" onClick={() => navigate('promos')}>Lihat semua <ArrowRight size={16} /></button></div>
-        <div className="promo-grid">{promoCards.map((promo) => {
-          const PromoIcon = promo.Icon;
-          return <article className={`promo-card ${promo.tone}`} key={promo.code}><div className="promo-art"><span className="feature-icon-badge amber"><PromoIcon size={19} /></span></div><div><span className="promo-overline">SERUMPUNSPOT SPECIAL</span><h3>{promo.title}</h3><p>{promo.subtitle}</p><button className="promo-code" onClick={() => copyPromo(promo.code)}>{promo.code}<Copy size={14} /></button></div><div className="promo-spark"><Sparkles size={16} /></div></article>;
-        })}</div>
+        <PromoCampaignCards copyPromo={copyPromo} applyPromo={applyPromo} />
       </section>
 
       <section className="section-block" ref={homeSpotsRef}>
+        <ActiveOfferBanner promo={activeAppliedPromo} addon={activeGeoAddon} voucher={activeMerchantVoucher} />
         <div className="section-heading"><div><span className="section-kicker">{selectedHomeCategory ? 'KATEGORI PILIHANMU' : 'DIPILIH UNTUKMU'}</span><h2>{homeHeading}</h2><p className="section-subtitle">{homeSubtitle}</p></div><button className="text-link" onClick={() => navigate('search')}>Jelajahi semua <ArrowRight size={16} /></button></div>
         {homeSpots.length ? <div className="spot-grid">{homeSpots.slice(0, 4).map((spot, index) => <SpotCard key={spot.id} spot={spot} index={index} reserve={reserve} openDetails={openDetails} selectTime={selectTime} date={bookingDate} compareIds={compareIds} toggleCompare={toggleCompare} joinSplit={joinSplit} />)}</div> : <EmptyState title="Belum ada spot di kategori ini" detail="Pilih kategori lain atau jelajahi semua spot di halaman Eksplorasi." />}
       </section>
 
       <section className="hidden-gem-band"><div className="gem-icon"><Gem size={22} /></div><div><span className="section-kicker">SEDIKIT DI LUAR PETA BIASA</span><h2>Temukan hidden gem lokal.</h2><p>Kedai tersembunyi, ruang kreatif, dan cerita menarik di sekitar kampus.</p></div><button className="white-cta" onClick={() => { setSelectedCategory(7); navigate('search'); }}>Jelajahi hidden gem <ArrowRight size={17} /></button><div className="gem-graphic"><Sparkles size={19} /></div></section>
       {!!vouchers.length && <section className="voucher-footnote"><Sparkles size={17} /><span><b>{vouchers.length} promo merchant lokal</b> menanti untuk kamu tukarkan.</span><button className="text-link" onClick={() => navigate('promos')}>Cek promonya <ArrowRight size={14} /></button></section>}
+      {!!vouchers.length && <section className="section-block local-offers-section"><div className="section-heading"><div><span className="section-kicker">VOUCHER PARTNER PILIHAN</span><h2>Voucher merchant lokal</h2></div><button className="text-link" onClick={() => navigate('promos')}>Lihat semua <ArrowRight size={15} /></button></div><MerchantVoucherCards vouchers={vouchers} copyPromo={copyPromo} applyVoucher={applyVoucher} /></section>}
+      {!!ads.length && <section className="section-block local-offers-section"><div className="section-heading"><div><span className="section-kicker">LAYANAN LOKAL DI SEKITARMU</span><h2>Lengkapi agendamu</h2></div><button className="text-link" onClick={() => navigate('promos')}>Lihat semua <ArrowRight size={15} /></button></div><GeoAddonCards ads={ads} applyGeoAddon={applyGeoAddon} /></section>}
     </main>
   </>;
 }
@@ -808,8 +1020,8 @@ function SpotCard({ spot, index = 0, reserve, openDetails, selectTime, date, com
       <p className="spot-address"><MapPin size={14} />{spot.address}</p>
       <div className="spot-meta"><span><Wifi size={14} /> Wi-Fi {Number(spot.wifi || 4.5).toFixed(1)}</span><span>·</span><span>{spot.city || 'Bangka Belitung'}</span></div>
       <div className="slot-row"><span>{availabilityError ? 'Jadwal tidak dapat dimuat' : availability ? '08:00–22:00' : 'Memuat jadwal...'}</span>
-        <div className="slot-grid">{availability?.map((slot) => <button key={slot.time} disabled={!['available', 'open_split'].includes(slot.status)} onClick={() => slot.status === 'open_split' ? joinSplit?.(slot.bookingId) : selectTime?.(slot.time)} className={`slot-chip ${slot.status}`} title={slot.label} aria-label={`${slot.time} ${slot.label}`}>
-          {slot.status === 'booked' && <LockKeyhole size={10} />}{slot.time}
+        <div className="slot-grid">{availability?.map((slot) => <button key={slot.time} disabled={!['available', 'open_split'].includes(slot.status)} onClick={() => slot.status === 'open_split' ? joinSplit?.(slot.bookingId) : selectTime?.(slot.time)} className={`slot-chip ${slot.status}`} title={['booked', 'occupied'].includes(slot.status) ? 'Slot sudah terisi' : slot.label} aria-label={`${slot.time} ${['booked', 'occupied'].includes(slot.status) ? 'Slot sudah terisi' : slot.label}`}>
+          <span className={`slot-indicator ${slot.status === 'open_split' ? 'available' : slot.status}`} aria-hidden="true" /><b>{slot.time}</b>
         </button>)}</div>
       </div>
       <div className="spot-card-bottom"><div className="spot-price-group"><div className="spot-price" dangerouslySetInnerHTML={{ __html: pricePerHour(spot.price) }} />{googleMapsUrl(spot) && <a className="spot-map-link" href={googleMapsUrl(spot)} target="_blank" rel="noopener noreferrer"><MapPin size={14} /> Buka di Google Maps</a>}</div><span className="spot-actions"><button className="detail-button" onClick={() => openDetails(spot)}>Detail</button><button className="small-book-button" onClick={() => reserve(spot)}>Pesan <ArrowRight size={15} /></button></span></div>
@@ -817,7 +1029,7 @@ function SpotCard({ spot, index = 0, reserve, openDetails, selectTime, date, com
   </article>;
 }
 
-function SearchPage({ spots, categoriesData, selectedCategory, setSelectedCategory, searchText, setSearchText, campus, setCampus, clusters, radius, setRadius, priceRange, setPriceRange, capacityFilter, setCapacityFilter, facilityFilters, setFacilityFilters, sortOrder, setSortOrder, regions, reserve, openDetails, selectTime, date, setDate, activeSpot, setActiveSpot, reload, compareIds, toggleCompare, joinSplit }) {
+function SearchPage({ spots, categoriesData, selectedCategory, setSelectedCategory, searchText, setSearchText, campus, setCampus, clusters, radius, setRadius, priceRange, setPriceRange, capacityFilter, setCapacityFilter, facilityFilters, setFacilityFilters, sortOrder, setSortOrder, regions, reserve, openDetails, selectTime, date, setDate, activeSpot, setActiveSpot, reload, compareIds, toggleCompare, joinSplit, activeAppliedPromo, activeGeoAddon, activeMerchantVoucher }) {
   const [mapVisible, setMapVisible] = useState(true);
   const features = [
     ['wifi_fast', 'Wi-Fi kencang'], ['plugs', 'Banyak colokan'], ['ac', 'Full AC'],
@@ -844,7 +1056,7 @@ function SearchPage({ spots, categoriesData, selectedCategory, setSelectedCatego
       const CategoryIcon = known?.Icon || MapPin;
       return <button key={item.id} className={Number(selectedCategory) === Number(item.id) ? 'category-pill active' : 'category-pill'} onClick={() => { const next = Number(selectedCategory) === Number(item.id) ? 0 : Number(item.id); setSelectedCategory(next); reload({ category: next }); }}><CategoryIcon size={18} /> {known?.title || item.name}</button>;
     })}</div>
-    <div className={`results-layout ${mapVisible ? '' : 'list-only'}`}><section className="results-list"><div className="results-count"><b>{spots.length} tempat ditemukan</b><span><ArrowDownUp size={14} /> {sortOrder === 'recommended' ? 'Rekomendasi' : 'Urutan diperbarui'}</span></div>{spots.length ? spots.map((spot, index) => <SpotCard key={spot.id} spot={spot} index={index} reserve={reserve} openDetails={openDetails} selectTime={selectTime} date={date} compareIds={compareIds} toggleCompare={toggleCompare} joinSplit={joinSplit} />) : <EmptyState title="Tidak ada tempat yang cocok" detail="Ubah kata kunci atau pilih kategori lain." />}</section>
+    <div className={`results-layout ${mapVisible ? '' : 'list-only'}`}><section className="results-list"><ActiveOfferBanner promo={activeAppliedPromo} addon={activeGeoAddon} voucher={activeMerchantVoucher} /><div className="results-count"><b>{spots.length} tempat ditemukan</b><span><ArrowDownUp size={14} /> {sortOrder === 'recommended' ? 'Rekomendasi' : 'Urutan diperbarui'}</span></div>{spots.length ? spots.map((spot, index) => <SpotCard key={spot.id} spot={spot} index={index} reserve={reserve} openDetails={openDetails} selectTime={selectTime} date={date} compareIds={compareIds} toggleCompare={toggleCompare} joinSplit={joinSplit} />) : <EmptyState title="Tidak ada tempat yang cocok" detail="Ubah kata kunci atau pilih kategori lain." />}</section>
       {mapVisible && <div className="map-panel"><MapContainer center={FALLBACK_CENTER} zoom={12} scrollWheelZoom className="leaflet-map"><TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />{regions.map((region) => <Polygon key={region.id} positions={region.geometry.coordinates[0].map(([longitude, latitude]) => [latitude, longitude])} pathOptions={{ color: '#0194F3', weight: 1, fillColor: '#0194F3', fillOpacity: 0.045, dashArray: '5 5' }}><Popup>{region.district}, {region.city}</Popup></Polygon>)}{spots.filter((spot) => Number.isFinite(spot.latitude) && Number.isFinite(spot.longitude)).map((spot) => {
         const mapUrl = googleMapsUrl(spot);
         return <Marker key={spot.id} position={[spot.latitude, spot.longitude]} icon={pinIcon(spot.price)} eventHandlers={{ click: () => setActiveSpot(spot) }}><Popup><b>{spot.name}</b><br />{money(spot.price)} / jam<br />{mapUrl && <a className="map-popup-link" href={mapUrl} target="_blank" rel="noopener noreferrer">Buka di Google Maps <ExternalLink size={13} /></a>}</Popup></Marker>;
@@ -853,11 +1065,41 @@ function SearchPage({ spots, categoriesData, selectedCategory, setSelectedCatego
   </main>;
 }
 
-function PromosPage({ vouchers, ads, copyPromo }) {
-  return <main className="content-wrap interior-page"><div className="page-intro"><span className="section-kicker">PROMO LOKAL BANGKA BELITUNG</span><h1>Hemat lebih banyak, <span>jelajah lebih jauh.</span></h1><p>Penawaran istimewa dari ruang dan merchant lokal pilihan.</p></div><div className="voucher-grid">{vouchers.length ? vouchers.map((voucher) => <article className="voucher-card" key={voucher.id}><div className="voucher-ticket"><Ticket size={21} /><small>SPOT DEAL</small></div><div className="voucher-detail"><span>{voucher.merchant}</span><h3>{voucher.title}</h3><p>{voucher.points} poin · {voucher.quota} kuota {voucher.ktmOnly ? '· Khusus KTM' : ''}</p><button onClick={() => copyPromo(`SPOT${voucher.id}HEMAT`)}>Salin kode promo <Copy size={15} /></button></div></article>) : <EmptyState title="Belum ada voucher tersedia" detail="Impor data voucher seed untuk memunculkan promo." />}</div><h2 className="subheading">Layanan lokal di sekitarmu</h2><div className="ads-grid">{ads.map((ad) => {
-    const AdIcon = ad.type === 'geo_catering' ? Utensils : ad.type === 'sewa_perlengkapan' ? Volume2 : Gem;
-    return <article className="ad-card" key={ad.id}><span className="ad-icon"><AdIcon size={18} /></span><span className="ad-type">{ad.type.replaceAll('_', ' ')}</span><h3>{ad.item}</h3><p>{ad.business}</p><b>{money(ad.price)}{ad.type === 'geo_catering' ? ' / box' : ''}</b></article>;
-  })}</div></main>;
+function PromosPage({ vouchers, ads, copyPromo, applyPromo, applyVoucher, applyGeoAddon }) {
+  return <main className="content-wrap interior-page">
+    <div className="page-intro"><span className="section-kicker">PROMO LOKAL BANGKA BELITUNG</span><h1>Hemat lebih banyak, <span>jelajah lebih jauh.</span></h1><p>Penawaran istimewa dari ruang dan merchant lokal pilihan.</p></div>
+    <h2 className="subheading">Promo spesial SerumpunSpot</h2><PromoCampaignCards copyPromo={copyPromo} applyPromo={applyPromo} />
+    <h2 className="subheading">Voucher merchant lokal</h2>
+    <MerchantVoucherCards vouchers={vouchers} copyPromo={copyPromo} applyVoucher={applyVoucher} />
+    <h2 className="subheading">Layanan lokal di sekitarmu</h2>
+    <GeoAddonCards ads={ads} applyGeoAddon={applyGeoAddon} />
+  </main>;
+}
+
+function MerchantVoucherCards({ vouchers, copyPromo, applyVoucher }) {
+  return <div className="voucher-grid">{vouchers.length ? vouchers.map((voucher) => <article className="voucher-card" key={voucher.id}>
+    <div className="voucher-ticket"><Ticket size={21} /><small>SPOT DEAL</small></div>
+    <div className="voucher-detail"><span>{voucher.merchant}</span><h3>{voucher.title}</h3><p>{voucher.points} poin · {voucher.quota} kuota {voucher.ktmOnly ? '· Khusus KTM' : ''}</p>
+      <div className="voucher-actions"><button type="button" onClick={() => copyPromo(`SPOT${voucher.id}HEMAT`)}>Salin kode promo <Copy size={15} /></button><button type="button" className="voucher-use-button" onClick={() => applyVoucher(voucher)}>Gunakan di Spot <ArrowRight size={15} /></button></div>
+    </div>
+  </article>) : <EmptyState title="Belum ada voucher tersedia" detail="Impor data voucher seed untuk memunculkan promo." />}</div>;
+}
+
+function GeoAddonCards({ ads, applyGeoAddon }) {
+  return <div className="ads-grid">{ads.map((ad) => {
+    const isCatering = ad.type === 'geo_catering';
+    const isEquipment = ad.type === 'sewa_perlengkapan';
+    const AdIcon = isCatering ? Utensils : isEquipment ? Volume2 : Gem;
+    const image = isCatering ? '/photos/spot-18.jpg' : isEquipment ? '/photos/spot-22.jpg' : '/photos/spot-14.jpg';
+    const categoryLabel = isCatering ? 'Geo Catering' : isEquipment ? 'Sewa Perlengkapan' : ad.type.replaceAll('_', ' ');
+    return <article className="ad-card geo-addon-card" key={ad.id}>
+      <div className="geo-addon-cover"><img src={image} alt={categoryLabel} /><span className="ad-type"><AdIcon size={13} /> {categoryLabel}</span></div>
+      <div className="geo-addon-content"><h3>{ad.item}</h3><p>{ad.business}</p><div className="geo-addon-price"><small>Harga layanan</small><b>{money(ad.price)}{isCatering ? ' / box' : ''}</b></div>
+        <div className="geo-addon-perforation" aria-hidden="true" />
+        <button type="button" className="geo-addon-action" onClick={() => applyGeoAddon(ad)}>Pesan Ruang + Layanan <ArrowRight size={15} /></button>
+      </div>
+    </article>;
+  })}</div>;
 }
 
 function PaymentStatusBadge({ row }) {
@@ -1091,8 +1333,7 @@ function PaymentModal({ booking, user, onClose, onConfirm, onViewBookings }) {
               })}
             </div>
             <div className="payment-modal-actions">
-              <button className="primary-button" disabled={alreadyPaid || !selectedMethod?.configured} onClick={() => { setStep('payment'); setError(''); }}>{alreadyPaid ? 'Pembayaran sudah terkonfirmasi' : 'Lanjut ke Pembayaran (Next)'} <ArrowRight size={17} /></button>
-              <a className="payment-contact-link" href={`https://wa.me/${adminWhatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Halo Admin SerumpunSpot, mohon informasi metode pembayaran untuk booking #${booking.id} (${booking.spot}).`)}`} target="_blank" rel="noopener noreferrer">Tanya admin metode pembayaran <MessageCircle size={15} /></a>
+              <button className="primary-button traveloka-primary-button payment-next-button" disabled={alreadyPaid || !selectedMethod?.configured} onClick={() => { setStep('payment'); setError(''); }}>{alreadyPaid ? 'Pembayaran sudah terkonfirmasi' : 'Lanjut ke Pembayaran (Next)'} <ArrowRight size={17} /></button>
             </div>
           </>
           : <>
@@ -1113,12 +1354,15 @@ function PaymentModal({ booking, user, onClose, onConfirm, onViewBookings }) {
               {message && <p className="success-message">{message}</p>}
             </div>
             <div className="payment-modal-actions">
-              <button className="primary-button" disabled={submitting || !selectedMethod?.configured} onClick={() => submitPayment(false)}>{submitting ? 'Menyimpan konfirmasi...' : 'Konfirmasi Pembayaran Sekarang'} <Check size={17} /></button>
+              <button className="primary-button traveloka-primary-button payment-confirm-button" disabled={submitting || !selectedMethod?.configured} onClick={() => submitPayment(false)}>{submitting ? 'Menyimpan konfirmasi...' : 'Konfirmasi Pembayaran Sekarang'} <Check size={17} /></button>
               <button className="whatsapp-send-button" disabled={submitting || !selectedMethod?.configured} onClick={() => submitPayment(true)}>{submitting ? 'Menyimpan konfirmasi...' : `Minta Detail Pembayaran via WhatsApp (${displayWhatsappNumber})`} <MessageCircle size={17} /></button>
               <button className="outline-button" disabled={!selectedMethod} onClick={() => selectedMethod && copyValue(paymentMessage(selectedMethod), 'Pesan konfirmasi')}><Copy size={16} /> Salin Pesan Konfirmasi</button>
             </div>
           </>}
-      <a className="payment-contact-link" href={`https://wa.me/${adminWhatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Halo Admin SerumpunSpot, mohon bantuan untuk booking #${booking.id}.`)}`} target="_blank" rel="noopener noreferrer">Butuh bantuan? Hubungi Admin SerumpunSpot ({displayWhatsappNumber})</a>
+      <div className="payment-help-card">
+        <a className="payment-help-method" href={`https://wa.me/${adminWhatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Halo Admin SerumpunSpot, mohon informasi metode pembayaran untuk booking #${booking.id} (${booking.spot}).`)}`} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} /> Tanya admin metode pembayaran</a>
+        <a className="payment-help-contact" href={`https://wa.me/${adminWhatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Halo Admin SerumpunSpot, mohon bantuan untuk booking #${booking.id}.`)}`} target="_blank" rel="noopener noreferrer">Butuh bantuan? Hubungi Admin SerumpunSpot (<strong>{displayWhatsappNumber}</strong>)</a>
+      </div>
     </section>}
   </div>;
 }
@@ -1320,7 +1564,7 @@ function CategoryManagement({ categories, onSave }) {
 }
 
 function PartnerPage({ onLogin, navigate }) {
-  return <main className="content-wrap partner-page"><div className="partner-hero"><span className="section-kicker">TUMBUH BARENG SERUMPUNSPOT</span><h1>Tempatmu layak<br />ditemukan lebih banyak orang.</h1><p>Kelola jadwal, jangkau komunitas kampus, dan buat ruang lokalmu makin ramai.</p><button className="primary-button" onClick={() => onLogin()}>Masuk sebagai mitra <ArrowRight size={16} /></button><div className="partner-hero-art"><Home size={31} /></div></div><div className="partner-benefits"><article><span className="feature-icon-badge sky"><CalendarDays size={18} /></span><h3>Jadwal lebih rapi</h3><p>Kelola booking dan walk-in dalam satu tampilan.</p></article><article><span className="feature-icon-badge pink"><MapPin size={18} /></span><h3>Ditemukan di peta</h3><p>Jangkau mahasiswa dan komunitas di sekitarmu.</p></article><article><span className="feature-icon-badge aqua"><BarChart3 size={18} /></span><h3>Bisnis bertumbuh</h3><p>Promosikan tempat dan layanan lokal dengan mudah.</p></article></div><button className="text-link partner-dash-link" onClick={() => navigate('admin')}>Lihat dashboard mitra <ArrowRight size={15} /></button></main>;
+  return <main className="content-wrap partner-page"><div className="partner-hero bg-[url('/photos/background-kepulauan.jpg')] bg-cover bg-center bg-no-repeat relative overflow-hidden"><div className="partner-hero-overlay absolute inset-0 bg-gradient-to-r from-slate-950/75 via-slate-900/55 to-slate-900/35 pointer-events-none" aria-hidden="true" /><div className="partner-hero-content relative z-10 text-white drop-shadow-sm"><span className="section-kicker">TUMBUH BARENG SERUMPUNSPOT</span><h1>Tempatmu layak<br />ditemukan lebih banyak orang.</h1><p>Kelola jadwal, jangkau komunitas kampus, dan buat ruang lokalmu makin ramai.</p><button className="primary-button" onClick={() => onLogin()}>Masuk sebagai mitra <ArrowRight size={16} /></button></div></div><div className="partner-benefits"><article><span className="feature-icon-badge sky"><CalendarDays size={18} /></span><h3>Jadwal lebih rapi</h3><p>Kelola booking dan walk-in dalam satu tampilan.</p></article><article><span className="feature-icon-badge pink"><MapPin size={18} /></span><h3>Ditemukan di peta</h3><p>Jangkau mahasiswa dan komunitas di sekitarmu.</p></article><article><span className="feature-icon-badge aqua"><BarChart3 size={18} /></span><h3>Bisnis bertumbuh</h3><p>Promosikan tempat dan layanan lokal dengan mudah.</p></article></div><button className="text-link partner-dash-link" onClick={() => navigate('admin')}>Lihat dashboard mitra <ArrowRight size={15} /></button></main>;
 }
 
 function LoginModal({ onClose, onDemoLogin, onLogin, onRegister, clusters }) {
@@ -1416,6 +1660,7 @@ function prettyFacilityName(name) {
 
 function DetailPage({ spot, ads, date, onBack, onBook, onJoinSplit, onSelectTime }) {
   const [slots, setSlots] = useState([]);
+  const [selectedSlotTime, setSelectedSlotTime] = useState('');
   const [slotsError, setSlotsError] = useState('');
   const [galleryIndex, setGalleryIndex] = useState(0);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
@@ -1457,7 +1702,7 @@ function DetailPage({ spot, ads, date, onBack, onBook, onJoinSplit, onSelectTime
         <section id="detail-location" className="detail-info-card"><div className="section-heading detail-section-heading"><div><span className="section-kicker">TEMUKAN LOKASINYA</span><h2>{spot.district}, {spot.city}</h2></div><a className="outline-button" href={mapUrl} target="_blank" rel="noreferrer"><Map size={15} /> Peta</a></div><div className="detail-map"><MapContainer center={[Number(spot.latitude), Number(spot.longitude)]} zoom={15} className="picker-leaflet" scrollWheelZoom={false}><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><Marker position={[Number(spot.latitude), Number(spot.longitude)]} /></MapContainer></div></section>
         <section id="detail-policy" className="detail-info-card detail-policy"><ShieldCheck size={18} /><div><b>Kebijakan jadwal</b><span>Bisa reschedule maksimal H-1. Perubahan jadwal mengikuti ketersediaan slot dan persetujuan pengelola.</span></div></section>
       </div>
-      <aside id="detail-slots" className="detail-side-column"><section className="detail-info-card detail-availability"><div className="section-heading detail-section-heading"><div><span className="section-kicker">JADWAL HARI INI</span><h2>Slot yang tersedia</h2></div><b>{openCount} slot</b></div><p>{date} · 08.00–22.00</p>{slotsError && <p className="error-message">{slotsError}</p>}<div className="detail-slot-grid">{slots.map((slot) => <button key={slot.time} disabled={!['available', 'open_split'].includes(slot.status)} className={`detail-slot ${slot.status}`} title={slot.label} onClick={() => slot.status === 'open_split' ? onJoinSplit(slot.bookingId) : onSelectTime(slot.time)}>{slot.status === 'booked' && <LockKeyhole size={12} />}<b>{slot.time}</b><small>{slot.label}</small></button>)}</div><div className="detail-availability-notice"><Bell size={16} /> Jangan lewatkan! Tersisa {openCount} slot jam kosong hari ini.</div></section>
+      <aside id="detail-slots" className="detail-side-column"><section className="detail-info-card detail-availability"><div className="section-heading detail-section-heading"><div><span className="section-kicker">JADWAL HARI INI</span><h2>Slot yang tersedia</h2></div><b>{openCount} slot</b></div><p>{date} · 08.00–22.00</p><div className="slot-status-legend" aria-label="Keterangan status slot"><span><i className="slot-indicator available" />Tersedia</span><span><i className="slot-indicator selected" />Dipilih</span><span><i className="slot-indicator booked" />Terisi</span><span><i className="slot-indicator passed" />Terlewat</span></div>{slotsError && <p className="error-message">{slotsError}</p>}<div className="detail-slot-grid">{slots.map((slot) => <button key={slot.time} disabled={!['available', 'open_split'].includes(slot.status)} className={`detail-slot ${slot.status} ${selectedSlotTime === slot.time && slot.status === 'available' ? 'selected' : ''}`} title={['booked', 'occupied'].includes(slot.status) ? 'Slot sudah terisi' : slot.label} aria-label={`${slot.time} ${['booked', 'occupied'].includes(slot.status) ? 'Slot sudah terisi' : slot.label}`} onClick={() => slot.status === 'open_split' ? onJoinSplit(slot.bookingId) : (setSelectedSlotTime(slot.time), onSelectTime(slot.time))}><b>{slot.time}</b><span className={`slot-indicator ${selectedSlotTime === slot.time && slot.status === 'available' ? 'selected' : slot.status === 'open_split' ? 'available' : slot.status}`} aria-hidden="true" /></button>)}</div><div className="detail-availability-notice"><Bell size={16} /> Jangan lewatkan! Tersisa {openCount} slot jam kosong hari ini.</div></section>
         <section className="detail-info-card"><div className="section-heading detail-section-heading"><div><span className="section-kicker">DI SEKITAR TEMPAT</span><h2>Add-on lokal</h2></div></div>{localAds.length ? <div className="detail-addon-list">{localAds.map((ad) => {
           const AddonIcon = ad.type === 'geo_catering' ? Utensils : ad.type === 'sewa_perlengkapan' ? Volume2 : Gem;
           return <span key={ad.id}><i className="feature-icon-badge amber"><AddonIcon size={15} /></i>{ad.item} · {money(ad.price)}</span>;
@@ -1522,10 +1767,11 @@ function PackageSelectionPage({ spot, ads, date, setDate, time, setTime, duratio
     <section id="selection-summary" className="package-card"><VenueImage spot={spot} alt={`Foto ${spot.name}`} /><div className="package-card-info"><span className="booking-category">{spot.category}</span><h2>{spot.name}</h2><p><MapPin size={14} /> {spot.address}</p><div className="package-facts"><span><Users size={15} /> Kapasitas {spot.capacity} orang</span><span><Home size={15} /> {spot.facilities?.indoor ? 'Indoor' : 'Indoor / outdoor'}</span><span><ShieldCheck size={15} /> Area terkelola mitra</span></div><div id="selection-facilities" className="package-badges">{Object.entries(spot.facilities || {}).filter(([, value]) => Boolean(value)).slice(0, 7).map(([name]) => <span key={name}><Check size={12} /> {prettyFacilityName(name)}</span>)}</div></div></section>
     <div className="selection-grid">
       <section id="selection-slots" className="detail-info-card selection-slot-card"><div className="section-heading detail-section-heading"><div><span className="section-kicker">JADWAL REAL-TIME</span><h2>Pilih slot jam kosong</h2></div><span>{slots.filter((slot) => slot.status === 'available').length} slot tersedia</span></div>
+        <div className="slot-status-legend" aria-label="Keterangan status slot"><span><i className="slot-indicator available" />Tersedia</span><span><i className="slot-indicator selected" />Dipilih</span><span><i className="slot-indicator booked" />Terisi</span><span><i className="slot-indicator passed" />Terlewat</span></div>
         <div className="selection-controls"><label>Tanggal booking<input type="date" value={date} min={localDateString()} onChange={(event) => setDate(event.target.value)} /></label><label>Durasi<select value={duration} onChange={(event) => setDuration(Number(event.target.value))}><option value="1">1 jam</option><option value="2">2 jam</option><option value="3">3 jam</option><option value="4">4 jam</option></select></label></div>
         {slotsError && <p className="error-message">{slotsError}</p>}<div className="booking-slot-grid">{slots.map((slot) => {
           const canUse = slotIsAvailable(slot.time);
-          return <button key={slot.time} type="button" disabled={!canUse && slot.status !== 'open_split'} className={`booking-slot ${slot.status} ${time === slot.time && canUse ? 'selected' : ''}`} onClick={() => slot.status === 'open_split' ? onJoinSplit(slot.bookingId) : (setTime(slot.time), setSelectionError(''))} title={slot.label}><b>{slot.time}</b><small>{canUse ? `${duration} jam kosong` : slot.label}</small></button>;
+          return <button key={slot.time} type="button" disabled={!canUse && slot.status !== 'open_split'} className={`booking-slot ${slot.status} ${time === slot.time && canUse ? 'selected' : ''}`} onClick={() => slot.status === 'open_split' ? onJoinSplit(slot.bookingId) : (setTime(slot.time), setSelectionError(''))} title={['booked', 'occupied'].includes(slot.status) ? 'Slot sudah terisi' : slot.label} aria-label={`${slot.time} ${['booked', 'occupied'].includes(slot.status) ? 'Slot sudah terisi' : slot.label}`}><b>{slot.time}</b><span className={`slot-indicator ${time === slot.time && canUse ? 'selected' : slot.status === 'open_split' ? 'available' : slot.status}`} aria-hidden="true" /></button>;
         })}</div>
         {user?.role === 'mahasiswa' && [1, 2, 3, 5].includes(Number(spot.categoryId)) && Number(spot.capacity) > 1 && <div className="booking-type-toggle"><button type="button" className={type === 'reguler' ? 'active' : ''} onClick={() => setType('reguler')}>Reguler</button><button type="button" className={type === 'patungan_mahasiswa' ? 'active' : ''} onClick={() => setType('patungan_mahasiswa')}>Patungan Mahasiswa · Split-Bill</button></div>}
       </section>
@@ -1533,7 +1779,7 @@ function PackageSelectionPage({ spot, ads, date, setDate, time, setTime, duratio
         {localAds.length > 0 && <section className="detail-info-card checkout-addons"><b>Add-on lokal terdekat</b>{localAds.map((ad) => <label key={ad.id}><input type="checkbox" checked={addonIds.includes(Number(ad.id))} onChange={() => toggleAddon(ad.id)} /><span>{ad.item}<small>{ad.business}</small></span><strong>{money(ad.price)}</strong></label>)}</section>}
         <section id="selection-policy" className="detail-info-card selection-policy"><ShieldCheck size={17} /><span>Bisa reschedule maksimal H-1 sesuai ketersediaan jadwal.</span><a href="#selection-facilities">Lihat detail fasilitas & ulasan <ArrowRight size={13} /></a></section>
         {selectionError && <p className="error-message">{selectionError}</p>}
-        <button className="primary-button selection-continue" onClick={() => {
+        <button className="primary-button selection-continue traveloka-primary-button" onClick={() => {
           if (!slotIsAvailable(time)) { setSelectionError('Slot yang dipilih tidak lagi kosong untuk durasi tersebut. Pilih slot lain.'); return; }
           onContinue();
         }}>PILIH JADWAL <ArrowRight size={16} /></button>
@@ -1544,7 +1790,7 @@ function PackageSelectionPage({ spot, ads, date, setDate, time, setTime, duratio
   </main>;
 }
 
-function BookingConfirmationPage({ spot, date, time, duration, type, addonIds, ads, message, onBack, onSubmit }) {
+function BookingConfirmationPage({ spot, date, time, duration, type, addonIds, ads, message, activeAppliedPromo, activeGeoAddon, activeMerchantVoucher, onBack, onSubmit }) {
   const addonTotal = nearbyAds(spot, ads).filter((ad) => addonIds.includes(Number(ad.id))).reduce((sum, ad) => sum + Number(ad.price), 0);
   const total = Number(spot.price) * duration + addonTotal;
   const endTime = `${String(Number(time.slice(0, 2)) + duration).padStart(2, '0')}:${time.slice(3)}`;
@@ -1552,6 +1798,7 @@ function BookingConfirmationPage({ spot, date, time, duration, type, addonIds, a
   return <main className="checkout-page">
     <section className="checkout-stepper"><div className="step-active"><span>1</span> Pesan</div><i /><div><span>2</span> Bayar</div></section>
     <div className="checkout-content"><span className="section-kicker">KONFIRMASI PESANAN</span><h1>Periksa kembali ringkasan jadwal & ruang pilihan Anda</h1>
+      <ActiveOfferBanner promo={activeAppliedPromo} addon={activeGeoAddon} voucher={activeMerchantVoucher} showPriceNote />
       <article className="checkout-confirm-card"><div className="checkout-confirm-title"><VenueImage spot={spot} alt={`Foto ${spot.name}`} /><div><span>{spot.category}</span><h2>{spot.name}</h2><small><MapPin size={14} /> {spot.address}</small></div></div>
         <div className="checkout-timeline"><div><small>MULAI AKTIVITAS</small><b>{date}</b><strong>{time}</strong></div><span>{duration} jam</span><div><small>SELESAI AKTIVITAS</small><b>{date}</b><strong>{endTime}</strong></div></div>
         <div className="checkout-detail-grid"><div><small>Jenis booking</small><b>{type === 'patungan_mahasiswa' ? 'Patungan Mahasiswa' : 'Reguler'}</b></div><div><small>Durasi</small><b>{duration} jam</b></div><div><small>Kapasitas</small><b>{spot.capacity} orang</b></div><div><small>Kebijakan</small><b>Bisa reschedule maksimal H-1</b></div></div>
@@ -1559,7 +1806,7 @@ function BookingConfirmationPage({ spot, date, time, duration, type, addonIds, a
         <div className="checkout-confirm-total"><div><small>Total pembayaran</small><b>{money(total)}</b></div><span>{money(spot.price)} × {duration} jam{addonTotal ? ` + add-on ${money(addonTotal)}` : ''}</span></div>
       </article>
       {message && <p className="error-message">{message}</p>}
-      <div className="checkout-actions"><button className="outline-button" onClick={onBack}>Ubah pilihan</button><form onSubmit={onSubmit}><button className="primary-button" type="submit">Lanjut ke Pembayaran <ArrowRight size={16} /></button></form></div>
+      <div className="checkout-actions"><button className="outline-button" onClick={onBack}>Ubah pilihan</button><form onSubmit={onSubmit}><button className="primary-button traveloka-primary-button" type="submit">Lanjut ke Pembayaran <ArrowRight size={16} /></button></form></div>
     </div>
   </main>;
 }
