@@ -576,7 +576,7 @@ function App() {
       {page !== 'home' && <PageBreadcrumb page={page} spot={bookingSpot || detailSpot} navigate={navigate} />}
 
       {page === 'home' && <HomePage
-        selectedCategory={selectedCategory} setSelectedCategory={setSelectedCategory}
+        selectedHomeCategory={selectedCategory} setSelectedHomeCategory={setSelectedCategory}
         searchText={searchText} setSearchText={setSearchText} campus={campus} setCampus={setCampus}
         clusters={clusters}
         bookingDate={bookingDate} setBookingDate={setBookingDate} bookingTime={bookingTime} setBookingTime={setBookingTime}
@@ -655,9 +655,25 @@ function App() {
 }
 
 function HomePage(props) {
-  const { selectedCategory, setSelectedCategory, searchText, setSearchText, campus, setCampus, clusters, bookingDate, setBookingDate, bookingTime, setBookingTime, duration, setDuration, spots, vouchers, categoriesData, findSpots, navigate, copyPromo, reserve, openDetails, selectTime, compareIds, toggleCompare, joinSplit } = props;
+  const { selectedHomeCategory, setSelectedHomeCategory, searchText, setSearchText, campus, setCampus, clusters, bookingDate, setBookingDate, bookingTime, setBookingTime, duration, setDuration, spots, vouchers, categoriesData, findSpots, navigate, copyPromo, reserve, openDetails, selectTime, compareIds, toggleCompare, joinSplit } = props;
   const campusCarouselRef = useRef(null);
+  const homeSpotsRef = useRef(null);
   const campusIcons = [GraduationCap, Building2, BookOpen, Building, Home, Map];
+  const selectedHomeCategoryData = categoriesData.find((item) => Number(item.id) === Number(selectedHomeCategory));
+  const selectedHomeCategoryKnown = categories.find((item) => item.id === Number(selectedHomeCategory));
+  const homeSpots = selectedHomeCategory
+    ? spots.filter((spot) => Number(spot.categoryId) === Number(selectedHomeCategory))
+    : spots;
+  const homeHeading = selectedHomeCategory
+    ? selectedHomeCategoryKnown?.full || selectedHomeCategoryData?.name || 'Pilihan spot'
+    : 'Ruang yang lagi populer';
+  const homeSubtitle = selectedHomeCategory
+    ? `Pilihan ${homeHeading.toLowerCase()} yang siap kamu pesan.`
+    : 'Tempat favorit komunitas, dekat dan siap jadi bagian ceritamu.';
+  function selectHomeCategory(categoryId) {
+    setSelectedHomeCategory(categoryId);
+    window.requestAnimationFrame(() => homeSpotsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
   return <>
     <section className="hero bg-[url('/photos/background-kepulauan.jpg')] bg-cover bg-center bg-no-repeat relative">
       <div className="hero-overlay absolute inset-0 bg-gradient-to-b from-blue-900/60 to-black/50 pointer-events-none" aria-hidden="true" />
@@ -668,11 +684,14 @@ function HomePage(props) {
           <p>Whatever your plan, we've got the spot!</p>
         </div>
         <div className="search-widget">
-          <div className="search-tabs" role="tablist">
+          <div className="search-tabs" role="tablist" aria-label="Pilih kategori spot">
+            <button className={!selectedHomeCategory ? 'search-tab selected' : 'search-tab'} onClick={() => selectHomeCategory(0)} role="tab" aria-selected={!selectedHomeCategory}>
+              Semua
+            </button>
             {categoriesData.map((item) => {
               const known = categories.find((category) => category.id === Number(item.id));
               const Icon = known?.Icon || MapPin;
-              return <button key={item.id} className={Number(selectedCategory) === Number(item.id) ? 'search-tab selected' : 'search-tab'} onClick={() => setSelectedCategory(Number(item.id))}>
+              return <button key={item.id} className={Number(selectedHomeCategory) === Number(item.id) ? 'search-tab selected' : 'search-tab'} onClick={() => selectHomeCategory(Number(item.id))} role="tab" aria-selected={Number(selectedHomeCategory) === Number(item.id)}>
                 <span className="feature-icon-badge sky"><Icon size={18} /></span>{known?.title || item.name.replace('Lapangan ', '')}
               </button>;
             })}
@@ -684,7 +703,13 @@ function HomePage(props) {
             <button className="search-cta" onClick={findSpots}><Search size={20} /> Cari spot</button>
           </div>
         </div>
-        <div className="hero-trust"><span><ShieldCheck size={16} /> Mitra terverifikasi</span><i /> <span><BadgeCheck size={16} /> Jadwal transparan</span><i /> <span><LocateFixed size={16} /> Jelajah dekat kampus</span></div>
+        <div className="hero-trust">
+          <span><ShieldCheck size={14} /> Mitra terverifikasi</span>
+          <span className="hero-trust-separator" aria-hidden="true" />
+          <span><BadgeCheck size={14} /> Jadwal transparan</span>
+          <span className="hero-trust-separator" aria-hidden="true" />
+          <span><LocateFixed size={14} /> Jelajah dekat kampus</span>
+        </div>
       </div>
     </section>
 
@@ -711,9 +736,9 @@ function HomePage(props) {
         })}</div>
       </section>
 
-      <section className="section-block">
-        <div className="section-heading"><div><span className="section-kicker">DIPILIH UNTUKMU</span><h2>Ruang yang lagi populer</h2><p className="section-subtitle">Tempat favorit komunitas, dekat dan siap jadi bagian ceritamu.</p></div><button className="text-link" onClick={() => navigate('search')}>Jelajahi semua <ArrowRight size={16} /></button></div>
-        {spots.length ? <div className="spot-grid">{spots.slice(0, 4).map((spot, index) => <SpotCard key={spot.id} spot={spot} index={index} reserve={reserve} openDetails={openDetails} selectTime={selectTime} date={bookingDate} compareIds={compareIds} toggleCompare={toggleCompare} joinSplit={joinSplit} />)}</div> : <EmptyState title="Belum ada spot untuk ditampilkan" detail="Pastikan database SerumpunSpot sudah diimpor dan API terhubung." />}
+      <section className="section-block" ref={homeSpotsRef}>
+        <div className="section-heading"><div><span className="section-kicker">{selectedHomeCategory ? 'KATEGORI PILIHANMU' : 'DIPILIH UNTUKMU'}</span><h2>{homeHeading}</h2><p className="section-subtitle">{homeSubtitle}</p></div><button className="text-link" onClick={() => navigate('search')}>Jelajahi semua <ArrowRight size={16} /></button></div>
+        {homeSpots.length ? <div className="spot-grid">{homeSpots.slice(0, 4).map((spot, index) => <SpotCard key={spot.id} spot={spot} index={index} reserve={reserve} openDetails={openDetails} selectTime={selectTime} date={bookingDate} compareIds={compareIds} toggleCompare={toggleCompare} joinSplit={joinSplit} />)}</div> : <EmptyState title="Belum ada spot di kategori ini" detail="Pilih kategori lain atau jelajahi semua spot di halaman Eksplorasi." />}
       </section>
 
       <section className="hidden-gem-band"><div className="gem-icon"><Gem size={22} /></div><div><span className="section-kicker">SEDIKIT DI LUAR PETA BIASA</span><h2>Temukan hidden gem lokal.</h2><p>Kedai tersembunyi, ruang kreatif, dan cerita menarik di sekitar kampus.</p></div><button className="white-cta" onClick={() => { setSelectedCategory(7); navigate('search'); }}>Jelajahi hidden gem <ArrowRight size={17} /></button><div className="gem-graphic"><Sparkles size={19} /></div></section>
