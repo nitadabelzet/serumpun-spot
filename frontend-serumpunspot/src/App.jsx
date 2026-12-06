@@ -1601,7 +1601,7 @@ function LoginModal({ onClose, onDemoLogin, onLogin, onRegister, clusters }) {
       <label>Email<input name="email" type="email" autoComplete="email" required placeholder="nama@email.com" /></label>
       <label>Kata sandi<input name="password" type="password" autoComplete="current-password" required placeholder="Masukkan kata sandi" /></label>
       {formError && <p className="error-message">{formError}</p>}
-      <button className="primary-button full-button" type="submit" disabled={submitting}>{submitting ? 'Memeriksa...' : 'Masuk'} <ArrowRight size={15} /></button>
+      <button className="auth-submit w-full py-3 px-6 min-h-[46px] rounded-xl bg-[#0088FF] hover:bg-[#0070D6] text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-md shadow-[#0088FF]/20 transition-all cursor-pointer mt-2" type="submit" disabled={submitting}><span>{submitting ? 'Memeriksa...' : 'Masuk'}</span><ArrowRight className="w-4 h-4 shrink-0" /></button>
     </form>}
     {tab === 'register' && <form className="auth-form" onSubmit={(event) => {
       const data = new FormData(event.currentTarget);
@@ -1618,7 +1618,7 @@ function LoginModal({ onClose, onDemoLogin, onLogin, onRegister, clusters }) {
       <div className="auth-form-row"><label>Jenis akun<select name="role"><option value="umum">Masyarakat umum</option><option value="mahasiswa">Mahasiswa</option></select></label>
         <label>Kampus (opsional)<select name="cluster_id"><option value="">Pilih kampus</option>{clusters.map((cluster) => <option value={cluster.id} key={cluster.id}>{cluster.singkatan}</option>)}</select></label></div>
       {formError && <p className="error-message">{formError}</p>}
-      <button className="primary-button full-button" type="submit" disabled={submitting}>{submitting ? 'Mendaftarkan...' : 'Daftar & masuk'} <ArrowRight size={15} /></button>
+      <button className="auth-submit w-full py-3 px-6 min-h-[46px] rounded-xl bg-[#0088FF] hover:bg-[#0070D6] text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-md shadow-[#0088FF]/20 transition-all cursor-pointer mt-2" type="submit" disabled={submitting}><span>{submitting ? 'Mendaftarkan...' : 'Daftar & masuk'}</span><ArrowRight className="w-4 h-4 shrink-0" /></button>
     </form>}
     {tab === 'demo' && <><p className="auth-description">Pilih peran demo untuk langsung mencoba fitur sesuai akses akun.</p><div className="demo-role-list">{roles.map((role) => {
       const RoleIcon = role.Icon;
@@ -1796,7 +1796,7 @@ function BookingConfirmationPage({ spot, date, time, duration, type, addonIds, a
   const endTime = `${String(Number(time.slice(0, 2)) + duration).padStart(2, '0')}:${time.slice(3)}`;
   const facilities = Object.entries(spot.facilities || {}).filter(([, value]) => Boolean(value)).slice(0, 6);
   return <main className="checkout-page">
-    <section className="checkout-stepper"><div className="step-active"><span>1</span> Pesan</div><i /><div><span>2</span> Bayar</div></section>
+    <section className="checkout-stepper" aria-label="Tahapan pemesanan"><div className="step-active"><span>1</span><span>Pesan</span></div><i /><div><span>2</span><span>Bayar</span></div></section>
     <div className="checkout-content"><span className="section-kicker">KONFIRMASI PESANAN</span><h1>Periksa kembali ringkasan jadwal & ruang pilihan Anda</h1>
       <ActiveOfferBanner promo={activeAppliedPromo} addon={activeGeoAddon} voucher={activeMerchantVoucher} showPriceNote />
       <article className="checkout-confirm-card"><div className="checkout-confirm-title"><VenueImage spot={spot} alt={`Foto ${spot.name}`} /><div><span>{spot.category}</span><h2>{spot.name}</h2><small><MapPin size={14} /> {spot.address}</small></div></div>
